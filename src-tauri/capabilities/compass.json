@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "compass",
-  "description": "The Compass window may only hand its read-only sync result back to Lyceum, and ask to be shown for sign-in.",
+  "description": "The Compass window may only report sync progress, hand its read-only sync result back to Lyceum, and ask to be shown for sign-in.",
   "windows": ["compass"],
   "remote": { "urls": ["https://*.compass.education/*"] },
-  "permissions": ["allow-compass-should-sync", "allow-compass-done", "allow-compass-login"]
+  "permissions": ["allow-compass-should-sync", "allow-compass-done", "allow-compass-login", "allow-compass-progress"]
 }

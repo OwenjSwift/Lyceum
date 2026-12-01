@@ -3,7 +3,7 @@
    "Sync to Lyceum" bookmark runs on a Compass page in Swifty's own signed-in browser, reads the
    timetable and learning tasks there (read only), and hands them to this tab with postMessage.
    The pairing screen then shows what came across, with a switch for each part. */
-const CX_DEF = () => ({ id: 'compass', at: 0, school: '', name: '', events: [], tasks: [], cats: [], reports: [], prefs: { timetable: '', tasks: true, results: true } });
+const CX_DEF = () => ({ id: 'compass', at: 0, school: '', name: '', events: [], tasks: [], cats: [], reports: [], classes: [], teachers: {}, prefs: { timetable: '', tasks: true, results: true } });
 const cx = () => (S.compass = Object.assign(CX_DEF(), S.compass || {}), S.compass.prefs = Object.assign(CX_DEF().prefs, S.compass.prefs || {}), S.compass);
 
 /* ---------- reading what Compass sent ---------- */
@@ -13,15 +13,16 @@ function cxEventRows(list) {
     const start = cxTime(e.s), end = cxTime(e.f) ?? start; if (start == null) return null;
     const parts = String(e.l || '').split(/\s+-\s+/).map(x => x.trim()).filter(Boolean);
     const i = parts.findIndex(p => p === e.t);
-    const loc = i >= 0 && parts[i + 1] && parts[i + 1].length <= 16 ? parts[i + 1] : '';
-    return { key: 'cx|' + (e.id || '') + '|' + start, title: e.t || parts[0] || 'Class', loc, desc: e.l || '', start, end: Math.max(end, start), allDay: !!e.a, kind: e.k === 1 ? 'class' : 'event', cx: true };
+    const loc = (e.rooms || [])[0] || (i >= 0 && parts[i + 1] && parts[i + 1].length <= 16 ? parts[i + 1] : '');
+    return { key: 'cx|' + (e.id || '') + '|' + start, title: e.t || parts[0] || 'Class', loc, desc: e.l || '', start, end: Math.max(end, start), allDay: !!e.a, kind: e.k === 1 ? 'class' : 'event', cx: true,
+      staff: e.staff || null, act: e.act || null, period: e.p || null, att: e.att || null, csub: e.subj || '' };
   }).filter(Boolean).sort((a, b) => a.start - b.start);
 }
 const CX_STATUS = { 1: 'Not submitted', 2: 'Overdue', 3: 'Submitted', 4: 'Submitted late', 5: 'Not required' };
 const cxSubmitted = t => !!t.sub || t.st === 3 || t.st === 4;
 function cxMain(t) { // the one result that stands for a task: a "Total" item, else the first non-comment result
-  const items = new Map((t.items || []).map(g => [g.id, g])), res = (t.res || []).map(r => ({ ...r, item: items.get(r.id) })).filter(r => r.item && !r.item.cm && r.v.length < 40);
-  return res.find(r => /total/i.test(r.item.n)) || res.find(r => /^\d/.test(r.v)) || res[0] || null;
+  const items = new Map((t.items || []).map(g => [g.id, g])), res = (t.res || []).map(r => ({ ...r, item: items.get(r.id) })).filter(r => r.item && !r.item.cm && r.v.length < 60);
+  return res.find(r => r.item.p) || res.find(r => /total/i.test(r.item.n)) || res.find(r => /^\d/.test(r.v)) || res[0] || null;
 }
 function cxPercent(r) {
   if (!r) return null; const v = String(r.v).trim(); let m;
@@ -56,8 +57,13 @@ function cxTakeIn(d) {
   const c = cx();
   c.at = d.at || Date.now(); c.school = d.school || c.school; c.name = d.name || c.name;
   if (Array.isArray(d.events)) c.events = d.events.slice(0, 1500);
-  if (Array.isArray(d.tasks)) c.tasks = d.tasks.filter(t => { const due = cxTime(t.due) ?? cxTime(t.made); return due == null || due > Date.now() - 400 * 864e5; }).slice(0, 300).map(t => ({ ...t, desc: String(t.desc || '').slice(0, 300) }));
+  if (Array.isArray(d.tasks)) c.tasks = d.tasks.filter(t => { const due = cxTime(t.due) ?? cxTime(t.made); return due == null || due > Date.now() - 400 * 864e5; })
+    .sort((a, b) => (cxTime(b.due) ?? cxTime(b.made) ?? 0) - (cxTime(a.due) ?? cxTime(a.made) ?? 0)).slice(0, 400).map(t => ({ ...t, desc: String(t.desc || '').slice(0, 300) }));
   if (Array.isArray(d.cats)) c.cats = d.cats;
+  if (Array.isArray(d.classes)) c.classes = d.classes.slice(0, 40);
+  if (Array.isArray(d.groups)) c.groups = d.groups;
+  if (d.shape) c.shape = d.shape; // which fields Compass sent (names only), to help fix sync problems
+  if (d.teachers && typeof d.teachers === 'object') { c.teachers = { ...(c.teachers || {}) }; for (const [id, t] of Object.entries(d.teachers).slice(0, 40)) if (t && typeof t === 'object') c.teachers[id] = { n: String(t.n || '').slice(0, 60), code: String(t.code || '').slice(0, 12), photo: /^data:image\/jpeg;base64,/.test(t.photo || '') && t.photo.length < 30000 ? t.photo : null, at: t.at || Date.now() }; }
   if (!c.prefs.timetable) c.prefs.timetable = (c.events || []).length ? 'compass' : 'ical';
 }
 function cxApply() {
@@ -80,7 +86,7 @@ function pairRows(d) {
     { k: 'tasks', icon: 'check', t: 'Learning tasks', s: `${tasks.length} tasks · ${soon} due in the next 2 weeks`, ok: !!tasks.length, ctl: `<button class="toggle ${c.prefs.tasks ? 'on' : ''}" data-a="cxPref" data-k="tasks" aria-label="Add learning tasks to my Tasks"></button>`, note: 'Adds them to Tasks, with reminders' },
     { k: 'results', icon: 'chart', t: 'Results', s: `${marked} marked task${marked === 1 ? '' : 's'}`, ok: !!marked, ctl: `<button class="toggle ${c.prefs.results ? 'on' : ''}" data-a="cxPref" data-k="results" aria-label="Show results"></button>` },
     { k: 'reports', icon: 'file', t: 'Reports', s: c.reports.length ? `${c.reports.length} report${c.reports.length === 1 ? '' : 's'} saved` : 'Add the ZIP from Compass’s “Download All Semester Reports”', ok: !!c.reports.length, ctl: `<button class="btn sm" data-a="cxReportPick">${c.reports.length ? 'Add more' : 'Add ZIP'}</button>` },
-    { k: 'attendance', icon: 'clock', t: 'Attendance', s: 'Not available from Compass yet', ok: false, off: true },
+    { k: 'teachers', icon: 'user', t: 'Classes and teachers', s: (c.classes || []).length ? `${c.classes.length} classes · ${Object.keys(c.teachers || {}).length} teachers` : 'Nothing came across yet', ok: !!(c.classes || []).length },
   ];
 }
 function openPairing(d) {

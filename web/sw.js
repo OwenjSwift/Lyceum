@@ -1,5 +1,5 @@
 /* Lyceum service worker: works offline, shows reminder notifications. */
-const VERSION = 'schoolify-v11';
+const VERSION = 'schoolify-v12';
 const SHELL = ['/', '/app.css?v=11', '/js/core.js?v=11', '/js/ical.js?v=11', '/js/sync.js?v=11', '/js/views.js?v=11', '/js/notes.js?v=11', '/js/main.js?v=11', '/js/notion.js?v=11', '/js/classes.js?v=11', '/js/compass.js?v=11', '/js/desktop.js?v=11', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/apple-touch-icon.png', '/icons/icon-32.png'];
 
 self.addEventListener('install', e => {

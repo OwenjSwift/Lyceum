@@ -97,7 +97,7 @@ const examsOn = k => S.exams.filter(e => e.date === k);
 function classRow(c, isToday, nowMs) {
   const now = isToday && nowMs >= c.start && nowMs < c.end;
   const s = new Date(c.start), e = new Date(c.end);
-  return `<div class="cls ${now ? 'now' : ''}" style="${pv(c.sub)}"><div class="t num">${fmtT(hm(s)).replace(/ [ap]m/, '')}<small>${fmtT(hm(e))}</small></div><div class="b tint">${now ? '<span class="nowtag">Now</span>' : ''}<strong>${esc(evName(c))}</strong>${evDetail(c) ? `<span>${esc(evDetail(c))}</span>` : ''}</div></div>`;
+  return `<div class="cls ${now ? 'now' : ''} ${c.sub ? 'tap' : ''}" style="${pv(c.sub)}"${c.sub ? ` data-a="openSession" data-key="${esc(c.key || '')}" role="button" tabindex="0"` : ''}><div class="t num">${fmtT(hm(s)).replace(/ [ap]m/, '')}<small>${fmtT(hm(e))}</small></div><div class="b tint">${now ? '<span class="nowtag">Now</span>' : ''}<strong>${esc(evName(c))}</strong>${evDetail(c) ? `<span>${esc(evDetail(c))}</span>` : ''}</div></div>`;
 }
 function agendaHTML(k, limit = 99) {
   const d = P(k), cls = classesOn(k), ad = allDayOn(k), ts = tasksOn(k), ex = examsOn(k);

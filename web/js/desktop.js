@@ -3,7 +3,7 @@
    Lyceum never types or stores your Compass password and never signs in for you, so it can't trigger
    Compass's lock for wrong or repeated sign-ins. Syncing is gentle on top of that: when the app opens
    (if it's been 4 hours), then every 6 hours on school days and once a day on weekends, never more than
-   4 times a day (about 4 requests each). If Compass ever refuses or says the account is locked,
+   4 times a day (about 8 to 12 requests each, never more than 40). If Compass ever refuses or says the account is locked,
    automatic syncing stops for 24 hours. */
 const DESK = !!window.__TAURI__?.core;
 const CX_GAP = 4 * 3600e3, CX_TICK = 6 * 3600e3, CX_DAY_MAX = 4, CX_MANUAL_GAP = 15 * 60e3;
@@ -18,11 +18,47 @@ async function cxSyncNow(manual = false, show = false) {
   if (!cxCanSync(manual)) { if (manual) toast(cxLog().length >= CX_DAY_MAX ? 'Compass has synced enough today. It’ll sync again tomorrow.' : 'Synced a few minutes ago. Try again soon.'); return; }
   if (cxWaiting) return;
   cxWaiting = true; ls.set('lyceum:cxlog', [...cxLog(), Date.now()]);
-  if (manual) toast('Syncing with Compass…');
-  try { await window.__TAURI__.core.invoke('compass_sync', { school: c.school, show }); }
-  catch (e) { cxWaiting = false; if (manual) toast(String(e || 'Couldn’t open Compass.')); }
+  if (manual) openSyncProgress();
+  try { await window.__TAURI__.core.invoke('compass_sync', { school: c.school, show, known: cxKnownTeachers() }); }
+  catch (e) { cxWaiting = false; cxProg.fail = String(e || 'Couldn’t open Compass.'); drawSyncProgress(); if (manual && !$('.syncp')) toast(cxProg.fail); }
   setTimeout(() => { cxWaiting = false; }, 90e3);
 }
+const cxKnownTeachers = () => Object.entries(cx().teachers || {}).filter(([, t]) => t && t.at > Date.now() - 120 * 864e5).map(([id]) => +id).filter(Number.isFinite);
+
+/* ---------- the sync screen: each part with a spinner, then a tick ---------- */
+const CX_STEPS = [
+  ['account', 'Signing in to Compass', 'user'],
+  ['timetable', 'Syncing your timetable', 'cal'],
+  ['tasks', 'Syncing learning tasks', 'check'],
+  ['results', 'Syncing results', 'chart'],
+  ['teachers', 'Syncing classes and teachers', 'note'],
+  ['photos', 'Getting teacher photos', 'user'],
+];
+let cxProg = { steps: {}, fail: '', at: 0, done: false };
+function openSyncProgress() {
+  cxProg = { steps: {}, fail: '', at: Date.now(), done: false };
+  openSheet(`<div class="syncp"><div class="pair-h"><div class="pair-logos"><span class="pl-a">C</span><span class="pair-line busy"><i></i></span><span class="pl-b">${LOGO}</span></div>
+    <h2>Syncing with Compass</h2><p class="muted" id="syncpSub">This can take a minute. Lyceum is only reading, one thing at a time.</p></div>
+    <div class="pair-list" id="syncpList"></div>
+    <div class="sh-foot"><button class="btn ghost" data-a="cxShowWin">Show Compass</button><span class="grow"></span><button class="btn acc" data-a="closeSheet">Continue to Lyceum</button></div></div>`, true);
+  drawSyncProgress();
+}
+function drawSyncProgress() {
+  const el = $('#syncpList'); if (!el) return;
+  const P = cxProg.steps, any = Object.keys(P).length;
+  el.innerHTML = CX_STEPS.map(([k, label, icon], i) => {
+    let st = P[k]?.state || (cxProg.done ? 'done' : !any && i === 0 && !cxProg.fail ? 'run' : 'wait');
+    if (cxProg.fail && st !== 'done') st = 'fail';
+    const n = P[k]?.n, note = n == null ? '' : k === 'timetable' ? `${n} classes and events` : k === 'tasks' ? `${n} found` : k === 'results' ? `${n} marked` : k === 'teachers' ? `${n} teachers` : k === 'photos' ? (st === 'done' && !n ? 'Already saved' : `${n} done`) : '';
+    return `<div class="pair-row syncp-row ${st}" style="--d:${i * 60}ms"><span class="pair-ic">${ic(icon, 'sm')}</span><div class="pair-tx"><b>${label}</b><small>${st === 'fail' ? 'Didn’t come across' : st === 'wait' ? 'Waiting' : note || (st === 'run' ? 'Working…' : 'Done')}</small></div><span class="syncp-st">${st === 'run' ? '<span class="spin"></span>' : st === 'done' ? ic('check', 'sm') : st === 'fail' ? ic('x', 'sm') : ''}</span></div>`;
+  }).join('');
+  const sub = $('#syncpSub');
+  if (sub && cxProg.fail) sub.textContent = cxProg.fail;
+  else if (sub && cxProg.done) sub.textContent = 'All done. Everything is up to date.';
+  const foot = $('.syncp .btn.acc'); if (foot && cxProg.done) foot.textContent = 'Done';
+  $('.syncp .pair-line')?.classList.toggle('busy', !cxProg.done && !cxProg.fail);
+}
+
 function openCompassConnect() {
   const c = cx();
   openSheet(`<div class="sh-h"><h2>Connect Compass</h2><button class="iconbtn" data-a="closeSheet" aria-label="Close">${ic('x', 'sm')}</button></div>
@@ -41,36 +77,55 @@ function compassDesktopSection() {
   </div><p class="faint sec-note" style="margin-top:8px">Lyceum never signs in for you or keeps your Compass password. It reads Compass at most 4 times a day, and stops for a day if Compass ever says no.</p></section>`;
 }
 // What the class pages show from Compass for one subject
+const cxTeacherIdsFor = sid => { const ids = new Set(); for (const c of (S.compass?.classes || [])) if (cxSubOf(c.n) === sid) c.ids.forEach(i => ids.add(i)); return ids; };
 function compassFor(sid) {
   const c = S.compass; if (!c?.at) return null;
-  const mine = c.tasks.filter(t => cxSubOf(t.cls) === sid);
-  const results = c.prefs?.results === false ? [] : mine.filter(t => (t.res || []).length).map(t => { const m = cxMain(t); return { name: t.n, date: cxTime(t.due) || cxTime(t.made), label: m ? m.v + (cxPercent(m) != null && !/%/.test(m.v) ? ' · ' + Math.round(cxPercent(m)) + '%' : '') : 'Marked', pct: cxPercent(m) }; }).sort((a, b) => (b.date || 0) - (a.date || 0));
-  const teach = (c.events || []).map(e => cxSubOf(e.t) === sid ? (String(e.l || '').split(/\s+-\s+/).pop() || '') : '').filter(x => x && x.length <= 30 && !/\d/.test(x));
-  const tally = {}; for (const t of teach) tally[t] = (tally[t] || 0) + 1;
-  return { results, teacher: Object.entries(tally).sort((a, b) => b[1] - a[1])[0]?.[0] || '', attendance: c.attendance?.[sid] || null };
+  const mine = (c.tasks || []).filter(t => cxSubOf(t.cls) === sid || (t.clsName && cxSubOf(t.clsName) === sid));
+  const results = c.prefs?.results === false ? [] : mine.filter(t => (t.res || []).length).map(t => { const m = cxMain(t); return { id: t.id, name: t.n, date: cxTime(t.due) || cxTime(t.made), label: m ? m.v + (cxPercent(m) != null && !/%/.test(m.v) ? ' · ' + Math.round(cxPercent(m)) + '%' : '') : 'Marked', pct: cxPercent(m) }; }).sort((a, b) => (b.date || 0) - (a.date || 0));
+  const ids = cxTeacherIdsFor(sid), T = c.teachers || {};
+  const teachers = [...ids].map(id => ({ id, n: T[id]?.n || T[id]?.code || '', code: T[id]?.code || '', photo: T[id]?.photo || null })).filter(t => t.n);
+  let teacher = teachers.map(t => t.n).join(', ');
+  if (!teacher) { // fall back to the staff code at the end of the timetable title, e.g. "11BUS1 - B12 - SMI"
+    const tally = {}; for (const e of c.events || []) if (cxSubOf(e.t) === sid) { const x = (e.staff || [])[0]?.code || String(e.l || '').split(/\s+-\s+/).pop() || ''; if (x && x.length <= 30 && !/\d/.test(x)) tally[x] = (tally[x] || 0) + 1; }
+    teacher = Object.entries(tally).sort((a, b) => b[1] - a[1])[0]?.[0] || '';
+  }
+  return { results, tasks: mine, teacher, teachers, ids, attendance: c.attendance?.[sid] || null };
+}
+// Who takes one class: the usual teacher, or a relief teacher (CRT), who never has a photo in Compass.
+function sessionTeacher(ev, sid) {
+  const c = S.compass || {}, ids = cxTeacherIdsFor(sid), T = c.teachers || {}, st = ev.staff || [];
+  const out = st.map(m => {
+    const id = m.cov || m.id, code = m.covCode || m.code || '';
+    const regular = ids.size ? ids.has(id) && !m.cov : true;
+    return { id, code, n: (regular && T[id]?.n) || (regular ? code : ''), photo: regular ? T[id]?.photo || null : null, relief: !regular };
+  });
+  return out.length ? out : null;
 }
 Object.assign(A, {
   cxConnect: () => openCompassConnect(),
   cxConnectGo: async () => {
     const v = $('#cxSchool').value.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\.compass\.education.*$/, '').replace(/[^a-z0-9-]/g, '');
     if (!v) { toast('Type your school’s Compass address first.'); return; }
-    cx().school = v; save(); closeSheet();
-    try { await window.__TAURI__.core.invoke('compass_sync', { school: v, show: true }); } catch (e) { toast(String(e || 'Couldn’t open Compass.')); }
+    cx().school = v; save(); closeSheet(); ls.set('lyceum:cxlog', [...cxLog(), Date.now()]); openSyncProgress();
+    try { await window.__TAURI__.core.invoke('compass_sync', { school: v, show: true, known: cxKnownTeachers() }); } catch (e) { toast(String(e || 'Couldn’t open Compass.')); }
   },
   cxSyncNow: () => cxSyncNow(true),
+  cxShowWin: async () => { try { await window.__TAURI__.core.invoke('compass_sync', { school: cx().school, show: true, known: cxKnownTeachers() }); } catch (e) { toast(String(e || 'Couldn’t open Compass.')); } },
 });
 if (DESK) {
   document.documentElement.classList.add('desk');
   window.__TAURI__.event.listen('compass-data', ev => {
     cxWaiting = false;
     const d = ev.payload; if (!d || typeof d !== 'object') return;
-    if (d.locked || d.denied) { ls.set('lyceum:cxpause', Date.now() + 864e5); toast(d.locked ? 'Compass says this account is locked. Lyceum won’t sync with Compass for 24 hours.' : 'Compass said no, so Lyceum will pause Compass syncing for 24 hours.'); return; }
+    if (d.failed) { cxProg.fail = 'Compass didn’t finish loading. Try Sync now again later.'; drawSyncProgress(); return; }
+    if (d.locked || d.denied) { cxProg.fail = d.locked ? 'Compass says this account is locked.' : 'Compass said no, so Lyceum stopped.'; drawSyncProgress(); ls.set('lyceum:cxpause', Date.now() + 864e5); toast(d.locked ? 'Compass says this account is locked. Lyceum won’t sync with Compass for 24 hours.' : 'Compass said no, so Lyceum will pause Compass syncing for 24 hours.'); return; }
     if ((d.errors || []).length && !(d.events || d.tasks)) ls.set('lyceum:cxpause', Date.now() + 864e5);
     const first = !cx().at;
-    const go = () => { cxTakeIn(d); cxIncoming = d; cxApply(); if (first) openPairing(d); else toast('Compass synced'); if (d.errors?.length) toast('Some parts didn’t come across: ' + d.errors.join(', ')); };
+    const go = () => { cxTakeIn(d); cxIncoming = d; cxApply(); cxProg.done = true; const showing = !!$('.syncp'); drawSyncProgress(); if (first) setTimeout(() => openPairing(d), showing ? 900 : 0); else if (!showing) toast('Compass synced'); if (d.errors?.length) toast('Some parts didn’t come across: ' + d.errors.join(', ')); };
     if (Sync.ready) go(); else { const t = setInterval(() => { if (Sync.ready) { clearInterval(t); go(); } }, 300); }
   });
-  window.__TAURI__.event.listen('compass-signin', () => { cxWaiting = false; toast('Sign in to Compass in the window that opened.'); });
+  window.__TAURI__.event.listen('compass-signin', () => { cxWaiting = false; const sub = $('#syncpSub'); if (sub) sub.textContent = 'Sign in to Compass in the window that opened. Lyceum carries on once you’re in.'; else toast('Sign in to Compass in the window that opened.'); });
+  window.__TAURI__.event.listen('compass-progress', ev => { const p = ev.payload || {}; if (!p.step) return; cxProg.steps[p.step] = { state: p.state, n: p.n }; drawSyncProgress(); });
   // gentle schedule: once when the app opens, then check every 30 minutes whether a sync is due
   const due = () => { const day = new Date().getDay(), wk = day === 0 || day === 6, last = cxLog().slice(-1)[0] || ls.get('lyceum:cxlast', 0); return Date.now() - last > (wk ? 24 * 3600e3 : CX_TICK); };
   setTimeout(function cxAuto() { if (Sync.ready && cx().school && due()) cxSyncNow(false); setTimeout(cxAuto, 30 * 60e3); }, 8000);
