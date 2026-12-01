@@ -83,7 +83,7 @@ const cxTeacherIdsFor = sid => { const ids = new Set(); for (const c of (S.compa
 function compassFor(sid) {
   const c = S.compass; if (!c?.at) return null;
   const mine = (c.tasks || []).filter(t => cxSubOf(t.cls) === sid || (t.clsName && cxSubOf(t.clsName) === sid));
-  const results = c.prefs?.results === false ? [] : mine.filter(t => (t.res || []).length).map(t => { const m = cxMain(t); return { id: t.id, name: t.n, date: cxTime(t.due) || cxTime(t.made), label: m ? m.v + (cxPercent(m) != null && !/%/.test(m.v) ? ' · ' + Math.round(cxPercent(m)) + '%' : '') : 'Marked', pct: cxPercent(m) }; }).sort((a, b) => (b.date || 0) - (a.date || 0));
+  const results = c.prefs?.results === false ? [] : mine.filter(t => (t.res || []).length).map(t => { const m = cxMain(t), pct = cxPercent(cxPctResult(t)); return { id: t.id, name: t.n, date: cxTime(t.due) || cxTime(t.made), label: m ? m.v + (pct != null && !/%/.test(m.v) ? (/^\d+(\.\d+)?$/.test(m.v) && +m.v === pct ? '%' : ' · ' + Math.round(pct) + '%') : '') : 'Marked', pct }; }).sort((a, b) => (b.date || 0) - (a.date || 0));
   const ids = cxTeacherIdsFor(sid), T = c.teachers || {};
   const teachers = [...ids].map(id => ({ id, n: T[id]?.n || T[id]?.code || '', code: T[id]?.code || '', photo: T[id]?.photo || null })).filter(t => t.n);
   let teacher = teachers.map(t => t.n).join(', ');

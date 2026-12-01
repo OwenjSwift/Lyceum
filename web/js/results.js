@@ -13,9 +13,9 @@ function rsData() {
     if (!(t.res || []).length) continue;
     const sid = cxSubOf(t.cls) || (t.clsName && cxSubOf(t.clsName)) || '';
     const name = sid ? sub(sid).name : rsClean(t.cls || t.clsName);
-    const m = cxMain(t), pct = cxPercent(m);
+    const m = cxMain(t), pm = cxPctResult(t), pct = cxPercent(pm);
     const colour = sid ? pc(sid) : PASTELS[RS_COLS[parseInt(hsh(name).slice(1), 36) % RS_COLS.length]];
-    out.push({ t, id: t.id, sid, key: sid || 'n:' + name, name, colour, year: rsYear(t), level: rsLevel(t.cls || t.clsName), date: cxTime(t.due) || cxTime(t.made) || 0, main: m, pct: pct == null ? null : Math.max(0, Math.min(100, pct)), label: m ? (pct != null && /^\d+(\.\d+)?$/.test(m.v) && /%|percent/i.test(m.item?.n || '') ? m.v + '%' : m.v) : (t.res || []).map(r => r.v).find(v => v.length < 40) || 'Marked' });
+    out.push({ t, id: t.id, sid, key: sid || 'n:' + name, name, colour, year: rsYear(t), level: rsLevel(t.cls || t.clsName), date: cxTime(t.due) || cxTime(t.made) || 0, main: m, pct: pct == null ? null : Math.max(0, Math.min(100, pct)), label: pm && pm !== m && m && !/^\d/.test(m.v) ? `${m.v} · ${Math.round(pct)}%` : m ? (pct != null && /^\d+(\.\d+)?$/.test(m.v) && /%|percent/i.test(m.item?.n || '') ? m.v + '%' : m.v) : (t.res || []).map(r => r.v).find(v => v.length < 40) || 'Marked' });
   }
   return out.sort((a, b) => a.date - b.date);
 }
@@ -99,13 +99,14 @@ function vResults() {
 
   const cards = G.sort((a, b) => (b.avg ?? -1) - (a.avg ?? -1) || a.name.localeCompare(b.name)).map(g => {
     const full = [...g.list].sort((a, b) => b.date - a.date), more = UI.resAll === g.key, list = more ? full : full.slice(0, 5);
-    return `<section class="card rs-card" style="--p:${g.colour}"><div class="rs-h"><div class="rs-name"><span class="dot"></span><div><h3>${esc(g.name)}</h3><small>${g.list.length} mark${g.list.length === 1 ? '' : 's'}</small></div></div>
-      ${rsSpark(g.list, g.colour)}${g.avg != null ? `<span class="res-avg num">${Math.round(g.avg)}%<small>average</small></span>` : ''}</div>
-      ${list.map(r => { const t = r.t, open = UI.resOpen === t.id, items = new Map((t.items || []).map(x => [x.id, x]));
+    const sopen = !!(UI.resSubs || {})[g.key], last = full[0];
+    return `<section class="card rs-card ${sopen ? 'open' : ''}" style="--p:${g.colour}"><button class="rs-h" data-a="resSub" data-k="${esc(g.key)}" aria-expanded="${sopen}"><span class="rs-name"><span class="dot"></span><span><h3>${esc(g.name)}</h3><small>${g.list.length} mark${g.list.length === 1 ? '' : 's'}${last ? ` · latest ${esc(last.label)}` : ''}</small></span></span>
+      ${rsSpark(g.list, g.colour)}${g.avg != null ? `<span class="res-avg num">${Math.round(g.avg)}%<small>average</small></span>` : ''}<span class="rs-chev">${ic('chevD', 'sm')}</span></button>
+      ${!sopen ? '' : `<div class="rs-body">${list.map(r => { const t = r.t, open = UI.resOpen === t.id, items = new Map((t.items || []).map(x => [x.id, x]));
         return `<div class="res-row ${open ? 'open' : ''}"><button class="res-top" data-a="resOpen" data-id="${t.id}"><div class="lt"><b>${esc(t.n)}</b><small>${r.date ? esc(fmtD(new Date(r.date))) : 'No date'}${t.cat && c.cats.find(x => x.id === t.cat) ? ' · ' + esc(c.cats.find(x => x.id === t.cat).n) : ''}</small></div>
           ${r.pct != null ? `<span class="rs-meter" aria-hidden="true"><i style="width:${r.pct}%"></i></span>` : ''}<span class="res-val num">${esc(r.label)}</span>${ic('chevR', 'sm')}</button>
         ${open ? `<div class="res-more">${(t.res || []).map(x => { const it = items.get(x.id); return it?.cm ? `<p class="res-cm">${esc(x.v)}</p>` : `<div class="res-item"><span>${esc(it?.n || 'Result')}</span><b class="num">${esc(x.v)}</b></div>`; }).join('')}</div>` : ''}</div>`; }).join('')}
-      ${full.length > 5 ? `<button class="rs-more" data-a="resAll" data-k="${esc(g.key)}">${more ? 'Show less' : `Show all ${full.length}`}</button>` : ''}</section>`;
+      ${full.length > 5 ? `<button class="rs-more" data-a="resAll" data-k="${esc(g.key)}">${more ? 'Show less' : `Show all ${full.length}`}</button>` : ''}</div>`}</section>`;
   }).join('');
 
   return head + `<div class="rs-top">${seg}${chips}</div>
@@ -134,6 +135,7 @@ document.addEventListener('pointermove', rsTipMove, { passive: true });
 document.addEventListener('pointerdown', e => { if (e.pointerType !== 'mouse') rsTipMove(e); }, { passive: true });
 
 Object.assign(A, {
+  resSub: el => { const k = el.dataset.k; UI.resSubs = { ...(UI.resSubs || {}), [k]: !(UI.resSubs || {})[k] }; render(); },
   resAll: el => { UI.resAll = UI.resAll === el.dataset.k ? null : el.dataset.k; render(); },
   resYear: el => { UI.resYear = el.dataset.v === 'all' ? 'all' : +el.dataset.v; UI.resOpen = null; render(); },
 });

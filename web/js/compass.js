@@ -29,9 +29,15 @@ function cxPercent(r) {
   if ((m = v.match(/^(\d+(?:\.\d+)?)\s*%$/))) return +m[1];
   if ((m = v.match(/^(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)$/)) && +m[2]) return 100 * m[1] / m[2];
   const out = String(r.item?.n || '').match(/out of\s*(\d+(?:\.\d+)?)/i); if (out && /^\d+(\.\d+)?$/.test(v) && +out[1]) return 100 * v / out[1];
-  if (/percent|%/i.test(r.item?.m || r.item?.n || '') && /^\d+(\.\d+)?$/.test(v) && +v <= 100) return +v;
+  if (/percent|%/i.test((r.item?.n || '') + ' ' + (r.item?.m || '')) && /^\d+(\.\d+)?$/.test(v) && +v <= 100) return +v;
   if (r.item?.max > 0 && /^\d+(\.\d+)?$/.test(v)) return 100 * v / r.item.max;
   return null;
+}
+// the task's mark as a percentage: the main result if it's a number, else another result that is one (e.g. "Performance %" beside a SAC level)
+function cxPctResult(t) {
+  const m = cxMain(t); if (cxPercent(m) != null) return m;
+  const items = new Map((t.items || []).map(g => [g.id, g]));
+  return (t.res || []).map(r => ({ ...r, item: items.get(r.id) })).find(r => r.item && !r.item.cm && cxPercent(r) != null) || null;
 }
 const cxMarked = () => cx().tasks.filter(t => (t.res || []).length);
 const cxSubOf = cls => matchSubject({ title: cls }) || '';

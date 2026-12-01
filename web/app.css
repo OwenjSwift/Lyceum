@@ -985,3 +985,12 @@ body{font-size:14.5px;letter-spacing:-.011em}
 .hnote{display:flex;align-items:center;gap:8px;width:100%;padding:7px 0;text-align:left;font-size:14px;font-weight:520}
 .hnote span:nth-child(2){flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .hnote .dot{width:8px;height:8px;border-radius:50%;background:var(--p);flex:none} .hnote small{font-size:12px;color:var(--fg-3);white-space:nowrap}
+.rs-card{padding:0;overflow:hidden}
+.rs-card .rs-h{width:100%;margin:0;padding:14px 16px;text-align:left;border-radius:inherit;transition:background .2s var(--ease)}
+.rs-card .rs-h:hover{background:color-mix(in srgb,var(--p) 8%,transparent)}
+.rs-name>span:last-child{display:flex;flex-direction:column;min-width:0}
+.rs-chev{color:var(--fg-3);display:grid;place-items:center;transition:transform .25s var(--ease)}
+.rs-card.open .rs-chev{transform:rotate(180deg)}
+.rs-body{padding:0 16px 12px;animation:rise .3s var(--ease)}
+.res-grid{align-items:start}
+.res-grid{grid-template-columns:1fr;gap:10px}
