@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-compass-should-sync"
+description = "Enables the compass_should_sync command without any pre-configured scope."
+commands.allow = ["compass_should_sync"]
+
+[[permission]]
+identifier = "deny-compass-should-sync"
+description = "Denies the compass_should_sync command without any pre-configured scope."
+commands.deny = ["compass_should_sync"]

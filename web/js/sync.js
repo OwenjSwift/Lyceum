@@ -1,0 +1,330 @@
+'use strict';
+/* Signing in, syncing between devices, Compass feed, reminders and push. Talks to Lyceum's own server at /api. */
+let USER = null;           // set once this device is signed in
+let SYNCED = {};           // id -> JSON string of the last version the server has
+let CURSOR = 0;            // newest revision pulled from the server
+let EVENTS = { link: '', at: 0, list: [] }; // Compass cache (this device only)
+const Sync = { online: navigator.onLine, busy: false, lastOk: 0, error: '', ready: false };
+
+async function api(path, { method = 'GET', body, raw = false, headers = {} } = {}) {
+  const opt = { method, headers: { ...headers }, credentials: 'same-origin', cache: 'no-store' };
+  if (method !== 'GET') opt.headers['x-schoolify'] = '1';
+  if (body !== undefined) { if (raw) opt.body = body; else { opt.body = JSON.stringify(body); opt.headers['content-type'] = 'application/json'; } }
+  const r = await fetch('/api/' + path, opt);
+  const ct = r.headers.get('content-type') || '';
+  const data = ct.includes('json') ? await r.json().catch(() => ({})) : await r.text();
+  if (!r.ok) {
+    if (r.status === 401 && USER && data?.code === 'signed_out') signedOutHere();
+    const e = new Error((data && data.error) || `Something went wrong (${r.status}).`); e.status = r.status; e.code = data?.code; throw e;
+  }
+  return data;
+}
+function signedOutHere() { ls.set('schoolify:signedIn', false); location.reload(); }
+
+const stateKey = k => `u:${USER.id}:${k}`;
+
+/* ----- what gets synced: one row per item ----- */
+function currentItems() {
+  const m = new Map();
+  m.set('settings', { kind: 'settings', data: S.settings });
+  m.set('cardstate', { kind: 'cardstate', data: S.cardstate });
+  if (S.compass) m.set('compass', { kind: 'compass', data: S.compass });
+  for (const [kind, coll] of Object.entries(COLL)) for (const it of S[coll]) m.set(it.id, { kind, data: it });
+  return m;
+}
+function applyRemote(row) {
+  const id = row.id, json = canon(row.data);
+  const local = currentItems().get(id);
+  const dirty = local && SYNCED[id] !== undefined && canon(local.data) !== SYNCED[id];
+  if (row.deleted) {
+    delete SYNCED[id];
+    const coll = COLL[row.kind];
+    if (coll) S[coll] = S[coll].filter(x => x.id !== id);
+    return true;
+  }
+  if (dirty) return false; // our newer edit wins; it's about to be pushed
+  if (local && canon(local.data) === json) { SYNCED[id] = json; return false; }
+  SYNCED[id] = json;
+  if (row.kind === 'settings') S.settings = normaliseSettings(row.data);
+  else if (row.kind === 'compass') S.compass = row.data;
+  else if (row.kind === 'cardstate') S.cardstate = Object.assign({ id: 'cardstate', map: {} }, row.data);
+  else { const coll = COLL[row.kind]; if (!coll) return false; const i = S[coll].findIndex(x => x.id === id); if (i >= 0) S[coll][i] = row.data; else S[coll].push(row.data); }
+  return true;
+}
+
+async function persistLocal() {
+  if (!USER) return;
+  await kv.set(stateKey('state'), S);
+  await kv.set(stateKey('synced'), { SYNCED, CURSOR });
+}
+const persistSoon = debounce(persistLocal, 300);
+
+async function push() {
+  if (!USER || !navigator.onLine) { updateSyncDot(); return; }
+  const items = currentItems(), up = [];
+  for (const [id, it] of items) { const j = canon(it.data); if (SYNCED[id] !== j) up.push({ id, kind: it.kind, data: it.data, deleted: false, _j: j }); }
+  for (const id of Object.keys(SYNCED)) if (!items.has(id)) up.push({ id, kind: 'gone', data: {}, deleted: true, _j: null });
+  if (!up.length) { updateSyncDot(); return; }
+  Sync.busy = true; updateSyncDot();
+  try {
+    // send in batches of up to 300 items or about 700 KB
+    let batch = [], size = 0;
+    const flush = async () => {
+      if (!batch.length) return;
+      const rows = batch.map(({ id, kind, data, deleted }) => deleted ? { id, kind: guessKind(id), data: {}, deleted: true } : { id, kind, data, deleted: false });
+      await api('items', { method: 'POST', body: { items: rows } });
+      for (const b of batch) { if (b.deleted) delete SYNCED[b.id]; else SYNCED[b.id] = b._j; }
+      batch = []; size = 0;
+    };
+    for (const u of up) { const n = (u._j || '').length + 100; if (batch.length && (size + n > 700e3 || batch.length >= 300)) await flush(); batch.push(u); size += n; }
+    await flush();
+    Sync.lastOk = Date.now(); Sync.error = '';
+  } catch (e) { Sync.error = e.message || String(e); setTimeout(pushSoon, 15000); }
+  Sync.busy = false; persistSoon(); updateSyncDot();
+}
+const KIND_OF = {};
+function guessKind(id) { return KIND_OF[id] || 'item'; }
+const pushSoon = debounce(push, 700);
+
+function save() {
+  // remember each item's kind, so deletes are labelled correctly
+  for (const [id, it] of currentItems()) KIND_OF[id] = it.kind;
+  persistSoon(); pushSoon(); scheduleRemindersSoon();
+  if (typeof notionSoon === 'function') notionSoon();
+}
+
+// Returns the kinds that changed here, or null if nothing did. With wait, the server holds the
+// request open (up to ~25 s) until something changes, so other devices' edits show up within seconds.
+async function pull(wait = false) {
+  if (!USER || !navigator.onLine) return null;
+  const changed = new Set(); let more = true, first = true;
+  try {
+    while (more) {
+      const d = await api(`items?since=${CURSOR || 0}${wait && first ? '&wait=1' : ''}`); first = false;
+      for (const r of d.items) { KIND_OF[r.id] = r.kind; if (applyRemote(r)) changed.add(r.kind); }
+      if (d.rev > CURSOR) CURSOR = d.rev;
+      more = d.items.length === 500;
+    }
+    Sync.lastOk = Date.now(); Sync.error = '';
+  } catch (e) { Sync.error = e.message || String(e); if (e.status === 401) throw e; }
+  persistSoon(); updateSyncDot();
+  return changed.size ? changed : null;
+}
+
+let liveRunning = false;
+async function liveLoop() {
+  if (liveRunning) return; liveRunning = true;
+  while (USER && navigator.onLine && document.visibilityState === 'visible') {
+    let kinds = null;
+    try { kinds = await pull(true); } catch { break; }
+    if (kinds) remoteChanged(kinds);
+    if (Sync.error) await new Promise(r => setTimeout(r, 8000));
+  }
+  liveRunning = false;
+}
+let pendingRender = false;
+function remoteChanged(kinds) {
+  if (kinds.has('settings')) applyTheme();
+  if (kinds.has('subject')) recolourEvents();
+  if (isEditing()) { pendingRender = true; return; }
+  renderSoon();
+  scheduleRemindersSoon();
+}
+const isEditing = () => { const a = document.activeElement; return !!(a && (a.closest?.('#edBody,#edTitle') || (a.matches?.('input,textarea') && !a.closest('.sheet')))); };
+const renderSoon = debounce(() => { if (isEditing()) { pendingRender = true; return; } render(); }, 250);
+document.addEventListener('focusout', () => setTimeout(() => { if (pendingRender && !isEditing()) { pendingRender = false; render(); } }, 200));
+
+function updateSyncDot() {
+  const d = $('#syncdot'); if (!d) return;
+  const state = !navigator.onLine ? 'off' : Sync.error ? 'err' : Sync.busy ? 'busy' : 'ok';
+  d.dataset.s = state;
+  d.title = { off: 'Offline. Changes will sync when you reconnect.', err: 'Sync problem: ' + Sync.error, busy: 'Syncing', ok: 'Synced' }[state];
+}
+addEventListener('online', () => { push(); liveLoop(); updateSyncDot(); });
+addEventListener('offline', updateSyncDot);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible' || !USER) return;
+  liveLoop();
+  if (Date.now() - EVENTS.at > 3600e3) syncCompass(false);
+});
+
+/* ----- sign in / out ----- */
+async function startSession(user) {
+  USER = user;
+  const cached = await kv.get(stateKey('state'));
+  const meta = await kv.get(stateKey('synced'));
+  EVENTS = (await kv.get(stateKey('events'))) || { link: '', at: 0, list: [] };
+  if (cached) {
+    S = Object.assign(emptyState(), cached); S.settings = normaliseSettings(S.settings);
+    SYNCED = meta?.SYNCED || {}; CURSOR = Number(meta?.CURSOR) || 0;
+    for (const [id, it] of currentItems()) KIND_OF[id] = it.kind;
+    Sync.ready = true; boot();
+  } else {
+    S = emptyState(); SYNCED = {}; CURSOR = 0;
+    showLoading('Getting your things ready');
+    try { await pull(); } catch { signedOutHere(); return; }
+    S.settings = normaliseSettings(S.settings);
+    Sync.ready = true; boot();
+  }
+  ls.set('schoolify:signedIn', true);
+  if (!S.settings.tz) { S.settings.tz = Intl.DateTimeFormat().resolvedOptions().timeZone; save(); }
+  push(); liveLoop();
+  if (S.settings.ical && Date.now() - EVENTS.at > 3600e3) syncCompass(false);
+  scheduleRemindersSoon();
+  refreshPushState();
+}
+async function signOut() {
+  try { await unsubscribePush(); } catch {}
+  if (USER) { await kv.del(stateKey('state')); await kv.del(stateKey('synced')); await kv.del(stateKey('events')); }
+  try { await api('logout', { method: 'POST' }); } catch {}
+  ls.set('schoolify:signedIn', false);
+  location.reload();
+}
+
+/* ----- Compass ----- */
+function cleanLink(s) {
+  s = String(s || '').trim().replace(/^[<"'\s]+|[>"'\s]+$/g, '');
+  const m = s.match(/(webcals?|https?):\/\/\S+/i); if (m) s = m[0];
+  return s;
+}
+async function fetchCalendar(link) {
+  let text;
+  try { text = await api('ical', { method: 'POST', body: { url: link } }); }
+  catch (e) { throw new Error(e.status ? e.message : 'Couldn’t load the calendar. Check your internet and try again.'); }
+  return ICal.parse(String(text));
+}
+function recolourEvents() { for (const e of EVENTS.list) e.sub = matchSubject(e); }
+let compassBusy = false;
+async function syncCompass(loud = true) {
+  const link = S.settings.ical;
+  if (!link || compassBusy || !navigator.onLine) return null;
+  compassBusy = true;
+  try {
+    const list = await fetchCalendar(link);
+    EVENTS = { link, at: Date.now(), list }; recolourEvents();
+    await kv.set(stateKey('events'), EVENTS);
+    if (loud) toast(`Timetable updated: ${list.filter(e => !e.allDay).length} classes`);
+    render();
+    return list;
+  } catch (e) { if (loud) toast(e.message); return null; }
+  finally { compassBusy = false; }
+}
+const eventsOn = k => { const d = P(k).getTime(), e = d + 864e5; return EVENTS.list.filter(x => x.start < e && x.end > d && (!x.allDay || x.start >= d - 864e5)); };
+const classesOn = k => eventsOn(k).filter(x => !x.allDay);
+const allDayOn = k => { const d = P(k).getTime(); return EVENTS.list.filter(x => x.allDay && x.start <= d && x.end > d); };
+// Classes in the timetable that aren't matched to a subject: [[class code or title, how many], ...]
+function unlinkedClassTitles() {
+  const none = new Set(S.settings.classNone || []), c = new Map();
+  for (const e of EVENTS.list) if (!e.allDay && !e.sub) { const k = classKey(e); if (!none.has(k)) c.set(k, (c.get(k) || 0) + 1); }
+  return [...c.entries()].sort((a, b) => b[1] - a[1]);
+}
+// Every class in the timetable with its subject: [{ key, n, sub, guess }], unmatched ones first
+function classList() {
+  const m = new Map();
+  for (const e of EVENTS.list) {
+    if (e.allDay) continue;
+    const k = classKey(e); let r = m.get(k);
+    if (!r) { r = { key: k, n: 0, sub: '', guess: guessSubjectName(classCode(e.title)), none: (S.settings.classNone || []).includes(k) }; m.set(k, r); }
+    r.n++; if (e.sub) r.sub = e.sub;
+  }
+  return [...m.values()].sort((a, b) => (!!a.sub || a.none) - (!!b.sub || b.none) || a.key.localeCompare(b.key));
+}
+function evName(e) { return e.sub ? sub(e.sub).name : e.title || 'Class'; }
+function evDetail(e) {
+  const t = (e.desc || '').split('\n').map(s => s.trim()).filter(Boolean)[0] || '';
+  return [e.loc, t && t !== e.title && t.length < 60 ? t : '', e.sub && e.title !== sub(e.sub).name ? e.title : ''].filter(Boolean).join(' · ');
+}
+
+/* ----- reminders (scheduled here, sent by the server as push) ----- */
+function reminderRows() {
+  const R = S.settings.reminders; if (!R.on) return [];
+  const [rh, rm] = (R.time || '16:00').split(':').map(Number);
+  const at = k => { const d = P(k); d.setHours(rh, rm, 0, 0); return d; };
+  const out = [], now = Date.now(), horizon = now + 45 * 864e5;
+  const add = (key, d, title, body, url) => { const t = d.getTime(); if (t > now && t < horizon) out.push({ key, fire_at: d.toISOString(), title, body, url }); };
+  for (const t of S.tasks) {
+    if (t.done || t.remind === 'off') continue;
+    const sn = sub(t.sub).name, body = `${sn} · ${t.type || 'Homework'}`;
+    if (t.remind === 'custom' && t.remindAt) { add(`t:${t.id}:c`, new Date(t.remindAt), `${rel(t.due) === 'Today' ? 'Due today' : 'Due ' + rel(t.due).toLowerCase()}: ${t.title}`, body, '/#tasks'); continue; }
+    if (R.dayBefore) add(`t:${t.id}:b`, at(K(addD(P(t.due), -1))), `Due tomorrow: ${t.title}`, body, '/#tasks');
+    if (R.onDay) { const d = P(t.due); d.setHours(7, 30, 0, 0); add(`t:${t.id}:d`, d, `Due today: ${t.title}`, body, '/#tasks'); }
+    if (R.planned && t.plan) { const pd = planDate(t); if (pd && pd !== t.due) add(`t:${t.id}:p:${pd}`, at(pd), `Planned for today: ${t.title}`, body, '/#tasks'); }
+  }
+  if (R.exams) for (const e of S.exams) {
+    const d = at(K(addD(P(e.date), -1)));
+    add(`e:${e.id}:${e.date}`, d, `${e.kind} tomorrow: ${e.title}`, `${sub(e.sub).name} · ${fmtT(e.time || '9:00')}`, '/#study');
+  }
+  return out.slice(0, 400);
+}
+function planDate(t) {
+  const set = t.planSet ? P(t.planSet) : today();
+  switch (t.plan) {
+    case 'tonight': return K(set);
+    case 'tomorrow': return K(addD(set, 1));
+    case 'weekend': return K(weekendOf(set));
+    case 'nextweek': return K(nextMon(set));
+  }
+  return null;
+}
+let lastRemindersJson = '';
+async function scheduleReminders() {
+  if (!USER || !navigator.onLine || !Sync.ready) return;
+  const rows = reminderRows(), j = JSON.stringify(rows);
+  if (j === lastRemindersJson) return;
+  try { await api('reminders', { method: 'POST', body: { rows } }); lastRemindersJson = j; } catch {}
+}
+const scheduleRemindersSoon = debounce(scheduleReminders, 2500);
+
+/* ----- push notifications ----- */
+const Push = { supported: 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window, on: false };
+const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const isIOS = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+function b64ToBytes(s) { const p = '='.repeat((4 - s.length % 4) % 4); const b = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(b, c => c.charCodeAt(0)); }
+async function refreshPushState() {
+  if (!Push.supported) return;
+  try { const reg = await navigator.serviceWorker.ready; const subn = await reg.pushManager.getSubscription(); Push.on = !!subn && Notification.permission === 'granted'; if (subn && Push.on) await saveSubscription(subn); } catch {}
+}
+async function saveSubscription(subn) {
+  const j = subn.toJSON();
+  await api('push/sub', { method: 'POST', body: { endpoint: j.endpoint, keys: j.keys, device: deviceName() } });
+}
+function deviceName() { const u = navigator.userAgent; return /iPhone/.test(u) ? 'iPhone' : /iPad/.test(u) || isIOS() ? 'iPad' : /Mac/.test(u) ? 'Mac' : /Android/.test(u) ? 'Android' : /Windows/.test(u) ? 'Windows' : 'Browser'; }
+async function enablePush() {
+  if (!Push.supported) { toast(isIOS() && !isStandalone() ? 'Add Lyceum to your Home Screen first, then turn this on there.' : 'This browser can’t show notifications.'); return false; }
+  const perm = await Notification.requestPermission();
+  if (perm !== 'granted') { toast('Notifications are blocked. Allow them in your device settings.'); return false; }
+  const reg = await navigator.serviceWorker.ready;
+  let subn = await reg.pushManager.getSubscription();
+  if (!subn) subn = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(VAPID_PUBLIC) });
+  await saveSubscription(subn);
+  Push.on = true; lastRemindersJson = ''; scheduleReminders();
+  return true;
+}
+async function unsubscribePush() {
+  if (!Push.supported) return;
+  const reg = await navigator.serviceWorker.ready; const subn = await reg.pushManager.getSubscription();
+  if (subn) { try { await api('push/unsub', { method: 'POST', body: { endpoint: subn.endpoint } }); } catch {} await subn.unsubscribe(); }
+  Push.on = false;
+}
+async function testPush() {
+  let data;
+  try { data = await api('push/test', { method: 'POST' }); } catch { toast('Couldn’t send a test right now.'); return; }
+  toast(data.sent ? `Test sent to ${data.sent} device${data.sent > 1 ? 's' : ''}` : 'No devices are set up for notifications yet.');
+}
+
+/* ----- Claude connector link ----- */
+async function connectorLink(make) {
+  const d = await api('connector' + (make === 'new' ? '?new=1' : make ? '?make=1' : ''));
+  return d.url || '';
+}
+
+/* ----- note attachments (stored on the Lyceum server; only this account can open them) ----- */
+const fileUrl = p => '/api/files/' + String(p).split('/').map(encodeURIComponent).join('/');
+async function signedUrls(paths) { return Object.fromEntries(paths.map(p => [p, fileUrl(p)])); }
+async function uploadAttachment(pageId, file) {
+  const d = await api(`files?page=${encodeURIComponent(pageId)}&name=${encodeURIComponent(file.name)}`, { method: 'PUT', body: file, raw: true, headers: { 'content-type': file.type || 'application/octet-stream' } });
+  return d.path;
+}
+async function removeAttachments(pageIds) {
+  for (const id of pageIds) await api('files?page=' + encodeURIComponent(id), { method: 'DELETE' });
+}
