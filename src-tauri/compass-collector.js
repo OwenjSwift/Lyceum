@@ -13,18 +13,27 @@
   var ymd = function (d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
   var strip = function (h) { var d = document.createElement('div'); d.innerHTML = String(h == null ? '' : h); d.querySelectorAll('strike,s,del,script,style').forEach(function (x) { x.remove(); }); return (d.textContent || '').replace(/\s+/g, ' ').trim(); };
   var keys = function (o) { return o && typeof o === 'object' ? Object.keys(o).slice(0, 80) : []; };
-  var MAX_REQ = 40, sent = 0;
+  var MAX_REQ = 40, sent = 0, serverErrs = 0;
   async function req(path, body) {
     if (++sent > MAX_REQ) { var x = new Error('request limit'); x.no = true; throw x; }
     var url = path + (path.indexOf('?') >= 0 ? '&' : '?') + (path.indexOf('sessionstate=') >= 0 ? '' : 'sessionstate=readonly');
     var r = await fetch(url, body === undefined ? { credentials: 'include', headers: { accept: 'application/json' } }
       : { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json; charset=utf-8', accept: 'application/json' }, body: JSON.stringify(body || {}) });
-    if (!r.ok || /login/i.test(r.url)) { var er = new Error(path.split('/').slice(-1)[0].split('?')[0] + ' answered ' + r.status); er.status = r.status; er.stop = r.status === 401 || r.status === 403 || r.status === 429 || r.status >= 500 || /login/i.test(r.url); er.no = r.status === 403 || r.status === 404; throw er; }
+    if (!r.ok || /login/i.test(r.url)) {
+      var er = new Error(path.split('/').slice(-1)[0].split('?')[0] + ' answered ' + (/login/i.test(r.url) ? 'with the sign-in page' : r.status)); er.status = r.status;
+      // 401, 429 or being sent to sign-in: Compass wants us to stop. 403 on the main parts: stop too (it may be Compass's bot check).
+      // A 500 is Compass's own error for a request it can't answer: skip that part, but stop after 3 of them.
+      if (r.status >= 500 && ++serverErrs >= 3) er.stop = true;
+      er.stop = er.stop || r.status === 401 || r.status === 429 || /login/i.test(r.url);
+      throw er;
+    }
     var j = await r.json(); return j && j.d !== undefined ? j.d : j;
   }
   var svc = function (s, body) { return req('/Services/' + s, body); };
-  // For the extras (teacher names, grade labels): "you can't see this" just skips that part. Anything else still stops the sync.
-  var soft = function (e) { if (e.stop && e.status !== 403) throw e; };
+  // For the extras (teacher names, grade labels): "you can't see this" or a Compass error just skips that part.
+  var soft = function (e) { if (e.stop) throw e; };
+  // For the main parts (timetable, tasks): a refusal (403) stops the whole sync; a Compass error skips that part.
+  var hard = function (e) { if (e.stop || e.status === 403) { e.stop = true; throw e; } };
   var progress = function (step, state, n) { try { invoke('compass_progress', { step: step, state: state, n: n == null ? null : n }); } catch (e) {} };
   var badge;
   var say = function (t) {
@@ -77,7 +86,7 @@
           att: Object.keys(att).length ? att : undefined };
       });
       progress('timetable', 'done', out.events.length);
-    } catch (e) { if (e.stop) throw e; out.errors.push('timetable'); progress('timetable', 'fail'); }
+    } catch (e) { hard(e); out.errors.push('timetable (' + e.message + ')'); progress('timetable', 'fail'); }
 
     // 2. Learning tasks. Compass keeps them per academic year, so read each relevant year, page by page.
     progress('tasks', 'run'); say('reading your learning tasks…');
@@ -97,7 +106,9 @@
         for (var page = 1, start = 0; page <= 5; page++, start += 100) {
           var body = { userId: uid, forceTaskId: 0, showHiddenTasks: false, page: page, start: start, limit: 100, sort: '[{"property":"dueDateTimestamp","direction":"DESC"}]' };
           if (groups[gi].id != null) body.academicGroupId = groups[gi].id;
-          var lt = await svc('LearningTasks.svc/GetAllLearningTasksByUserId', body);
+          var lt;
+          try { lt = await svc('LearningTasks.svc/GetAllLearningTasksByUserId', body); }
+          catch (e) { hard(e); out.errors.push('learning tasks for ' + (groups[gi].name || 'this year') + ' (' + e.message + ')'); break; }
           var data = (lt && lt.data) || [];
           data.forEach(function (t) { if (!seen[t.id]) { seen[t.id] = 1; t.__g = groups[gi].name || ''; raw.push(t); } });
           progress('tasks', 'run', raw.length);
@@ -129,7 +140,7 @@
           res: res };
       });
       progress('results', 'done', marked);
-    } catch (e) { if (e.stop) throw e; out.errors.push('learning tasks'); progress('tasks', 'fail'); progress('results', 'fail'); }
+    } catch (e) { hard(e); out.errors.push('learning tasks (' + e.message + ')'); progress('tasks', 'fail'); progress('results', 'fail'); }
 
     // 4. Your class teachers (not relief teachers), then each new one's name and photo, once
     progress('teachers', 'run'); say('reading your classes and teachers…');
@@ -146,7 +157,7 @@
         progress('photos', 'run', 0);
         for (var k = 0; k < todo.length; k++) {
           var u;
-          try { u = await svc('User.svc/GetUserDetailsBlobByUserId', { targetUserId: todo[k] }); } catch (e) { soft(e); break; } // not allowed for students at this school: stop asking
+          try { u = await svc('User.svc/GetUserDetailsBlobByUserId', { targetUserId: todo[k] }); } catch (e) { soft(e); out.errors.push('teacher photos (' + e.message + ')'); break; } // not allowed for students at this school: stop asking
           if (k === 0) out.shape.user = keys(u);
           var full = strip((u && (u.userPreferredName ? u.userPreferredName + ' ' + (u.userPreferredLastName || u.userLastName || '') : u.userFullName)) || '');
           out.teachers[todo[k]] = { n: full, code: codes[todo[k]] || (u && u.userDisplayCode) || '', photo: await photo(u && u.userPhotoPath), at: Date.now() };
@@ -154,7 +165,7 @@
         }
         progress('photos', 'done', Object.keys(out.teachers).length);
       } else progress('photos', 'done', 0);
-    } catch (e) { soft(e); out.errors.push('teachers'); progress('teachers', 'fail'); progress('photos', 'fail'); }
+    } catch (e) { soft(e); out.errors.push('teachers (' + e.message + ')'); progress('teachers', 'fail'); progress('photos', 'fail'); }
     return out;
   }
 
@@ -175,7 +186,7 @@
       await invoke('compass_done', { payload: out });
     } catch (e) {
       if (String(e && e.message) === 'not signed in') invoke('compass_login');
-      else if (e && e.stop) { say('Compass said no, pausing for a day'); invoke('compass_done', { payload: { denied: true, at: Date.now(), why: String(e.message || '') } }); }
+      else if (e && e.stop) { say('Compass said no (' + (e.message || '') + '), pausing for a day'); invoke('compass_done', { payload: { denied: true, at: Date.now(), why: String(e.message || '') } }); }
       else { say('couldn’t sync: ' + (e && e.message || e)); invoke('compass_done', { payload: { failed: true, at: Date.now(), why: String(e && e.message || e) } }); }
     }
     setTimeout(function () { if (badge) badge.remove(); badge = null; }, 2500);

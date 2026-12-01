@@ -62,7 +62,8 @@ function cxTakeIn(d) {
   if (Array.isArray(d.cats)) c.cats = d.cats;
   if (Array.isArray(d.classes)) c.classes = d.classes.slice(0, 40);
   if (Array.isArray(d.groups)) c.groups = d.groups;
-  if (d.shape) c.shape = d.shape; // which fields Compass sent (names only), to help fix sync problems
+  if (d.shape) c.shape = d.shape;
+  c.lastErr = (d.errors || []).length ? { at: Date.now(), why: d.errors.join('; ').slice(0, 400) } : null; // which fields Compass sent (names only), to help fix sync problems
   if (d.teachers && typeof d.teachers === 'object') { c.teachers = { ...(c.teachers || {}) }; for (const [id, t] of Object.entries(d.teachers).slice(0, 40)) if (t && typeof t === 'object') c.teachers[id] = { n: String(t.n || '').slice(0, 60), code: String(t.code || '').slice(0, 12), photo: /^data:image\/jpeg;base64,/.test(t.photo || '') && t.photo.length < 30000 ? t.photo : null, at: t.at || Date.now() }; }
   if (!c.prefs.timetable) c.prefs.timetable = (c.events || []).length ? 'compass' : 'ical';
 }

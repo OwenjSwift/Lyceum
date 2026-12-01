@@ -117,8 +117,8 @@ if (DESK) {
   window.__TAURI__.event.listen('compass-data', ev => {
     cxWaiting = false;
     const d = ev.payload; if (!d || typeof d !== 'object') return;
-    if (d.failed) { cxProg.fail = 'Compass didn’t finish loading. Try Sync now again later.'; drawSyncProgress(); return; }
-    if (d.locked || d.denied) { cxProg.fail = d.locked ? 'Compass says this account is locked.' : 'Compass said no, so Lyceum stopped.'; drawSyncProgress(); ls.set('lyceum:cxpause', Date.now() + 864e5); toast(d.locked ? 'Compass says this account is locked. Lyceum won’t sync with Compass for 24 hours.' : 'Compass said no, so Lyceum will pause Compass syncing for 24 hours.'); return; }
+    if (d.failed) { cx().lastErr = { at: Date.now(), why: String(d.why || 'failed').slice(0, 200) }; save(); cxProg.fail = 'Compass didn’t finish loading. Try Sync now again later.'; drawSyncProgress(); return; }
+    if (d.locked || d.denied) { cx().lastErr = { at: Date.now(), why: d.locked ? 'locked' : String(d.why || 'refused').slice(0, 200) }; save(); cxProg.fail = d.locked ? 'Compass says this account is locked.' : 'Compass said no, so Lyceum stopped.'; drawSyncProgress(); ls.set('lyceum:cxpause', Date.now() + 864e5); toast(d.locked ? 'Compass says this account is locked. Lyceum won’t sync with Compass for 24 hours.' : 'Compass said no, so Lyceum will pause Compass syncing for 24 hours.'); return; }
     if ((d.errors || []).length && !(d.events || d.tasks)) ls.set('lyceum:cxpause', Date.now() + 864e5);
     const first = !cx().at;
     const go = () => { cxTakeIn(d); cxIncoming = d; cxApply(); cxProg.done = true; const showing = !!$('.syncp'); drawSyncProgress(); if (first) setTimeout(() => openPairing(d), showing ? 900 : 0); else if (!showing) toast('Compass synced'); if (d.errors?.length) toast('Some parts didn’t come across: ' + d.errors.join(', ')); };
