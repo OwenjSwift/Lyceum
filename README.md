@@ -11,15 +11,15 @@ Go to **[Releases](../../releases/latest)** and download the file for your compu
 
 | Computer | File to download |
 |---|---|
-| **Mac** (Apple silicon or Intel) | `Lyceum_x.x.x_universal.dmg` |
-| **Windows** | `Lyceum_x.x.x_x64-setup.exe` |
-| **Linux** | `.AppImage` (works on most), or `.deb` for Ubuntu and Debian |
+| **Mac** (Apple silicon or Intel) | `Lyceum-x.x.x-Mac.dmg` |
+| **Windows** | `Lyceum-x.x.x-Windows-Setup.exe` |
+| **Linux** | `Lyceum-x.x.x-Linux.AppImage` (works on most), or the `.deb` for Ubuntu and Debian |
 
 ### Installing
 
 - **Mac:** open the `.dmg` and drag Lyceum into Applications. Lyceum isn't signed with a paid Apple certificate, so the first time, **right-click Lyceum in Applications and choose Open**, then Open again. If macOS says the app "is damaged", open Terminal and run `xattr -cr /Applications/Lyceum.app`, then open it again.
 - **Windows:** run the setup file. If Windows SmartScreen says "Windows protected your PC", click **More info**, then **Run anyway**.
-- **Linux:** for the AppImage, right-click it, open Properties, allow it to run as a program, then double-click it. For the `.deb`, run `sudo apt install ./Lyceum_*.deb`.
+- **Linux:** for the AppImage, right-click it, open Properties, allow it to run as a program, then double-click it. For the `.deb`, run `sudo apt install ./Lyceum-*.deb`.
 
 ### iPhone and iPad
 

@@ -8,6 +8,7 @@ on:
   workflow_dispatch:
   push:
     branches: [release]
+    paths-ignore: ['README.md', 'docs/**']
     tags: ['v*']
 
 permissions:
