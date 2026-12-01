@@ -125,6 +125,15 @@ if (DESK) {
     if (Sync.ready) go(); else { const t = setInterval(() => { if (Sync.ready) { clearInterval(t); go(); } }, 300); }
   });
   window.__TAURI__.event.listen('compass-signin', () => { cxWaiting = false; const sub = $('#syncpSub'); if (sub) sub.textContent = 'Sign in to Compass in the window that opened. Lyceum carries on once you’re in.'; else toast('Sign in to Compass in the window that opened.'); });
+  // a new version of the app has installed itself in the background
+  window.__TAURI__.event.listen('lyceum-update', ev => {
+    const v = esc(String(ev.payload?.version || '').slice(0, 20));
+    if ($('.sheet .syncp')) { toast(`Lyceum ${v} is ready. Restart the app to use it.`); return; }
+    openSheet(`<div class="sh-h"><h2>Lyceum ${v} is ready</h2><button class="iconbtn" data-a="closeSheet" aria-label="Close">${ic('x', 'sm')}</button></div>
+     <p class="muted" style="margin-top:0">A new version has downloaded and installed. Restart to start using it. Nothing you’ve done will be lost.</p>
+     <div class="sh-foot"><span class="grow"></span><button class="btn" data-a="closeSheet">Later</button><button class="btn acc" data-a="appRestart">Restart now</button></div>`);
+  });
+  A.appRestart = () => { save(); setTimeout(() => window.__TAURI__.core.invoke('restart_app').catch(() => toast('Close and reopen Lyceum to finish updating.')), 600); };
   window.__TAURI__.event.listen('compass-progress', ev => { const p = ev.payload || {}; if (!p.step) return; cxProg.steps[p.step] = { state: p.state, n: p.n }; drawSyncProgress(); });
   // gentle schedule: once when the app opens, then check every 30 minutes whether a sync is due
   const due = () => { const day = new Date().getDay(), wk = day === 0 || day === 6, last = cxLog().slice(-1)[0] || ls.get('lyceum:cxlast', 0); return Date.now() - last > (wk ? 24 * 3600e3 : CX_TICK); };

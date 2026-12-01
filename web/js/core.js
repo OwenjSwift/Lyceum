@@ -1,6 +1,6 @@
 'use strict';
 /* Lyceum core: helpers, dates, palette, icons, local storage, state shape. */
-const APP_VERSION = '2.3.0';
+const APP_VERSION = '2.3.1';
 const VAPID_PUBLIC = 'BFkXYuqnG6JW36CfVzk6llRBccfdLngvPyj6GPFVIAu3TsMOyoW9zcp63lRRoGj4RpEMMR7Bs-rcvpQm7MSgXpA';
 
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];

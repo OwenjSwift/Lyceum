@@ -125,11 +125,31 @@ fn compass_done(app: AppHandle, window: WebviewWindow, payload: serde_json::Valu
     Ok(())
 }
 
+// Updates: when the app opens, it checks GitHub for a newer signed release. If there is one, it downloads and
+// installs it in the background, then the main window offers "Restart to update".
+async fn check_for_update(app: AppHandle) {
+    use tauri_plugin_updater::UpdaterExt;
+    let Ok(updater) = app.updater() else { return };
+    let Ok(Some(update)) = updater.check().await else { return };
+    let version = update.version.clone();
+    if update.download_and_install(|_, _| {}, || {}).await.is_ok() {
+        let _ = app.emit_to("main", "lyceum-update", serde_json::json!({ "version": version }));
+    }
+}
+
+#[tauri::command]
+fn restart_app(app: AppHandle, window: WebviewWindow) {
+    if window.label() == "main" {
+        app.restart();
+    }
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(CompassState::default())
-        .invoke_handler(tauri::generate_handler![compass_sync, compass_should_sync, compass_done, compass_login, compass_progress])
+        .invoke_handler(tauri::generate_handler![compass_sync, compass_should_sync, compass_done, compass_login, compass_progress, restart_app])
         .setup(|app| {
             WebviewWindowBuilder::new(app, "main", WebviewUrl::External(APP_URL.parse().unwrap()))
                 .title("Lyceum")
@@ -138,6 +158,12 @@ fn main() {
                 .center()
                 .initialization_script(MAIN_JS)
                 .build()?;
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                // give the window a moment to load first, so it hears about the update
+                std::thread::sleep(Duration::from_secs(20));
+                check_for_update(handle).await;
+            });
             Ok(())
         })
         .on_window_event(|window, event| {

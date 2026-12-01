@@ -53,6 +53,9 @@ jobs:
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # signs each build so installed copies of Lyceum can update themselves safely
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
         with:
           tagName: ${{ (startsWith(github.ref, 'refs/tags/') || github.ref == 'refs/heads/release') && 'v__VERSION__' || '' }}
           releaseName: 'Lyceum v__VERSION__'
@@ -93,13 +96,14 @@ jobs:
           assets=$(gh api "repos/$REPO/releases/$ID/assets" --paginate --jq '.[] | "\(.id) \(.name)"')
           newname() {
             case "$1" in
+              *.sig) b=$(newname "${1%.sig}"); if [ -n "$b" ]; then echo "$b.sig"; fi ;;
               *universal.dmg) echo "Lyceum-$V-Mac.dmg" ;;
               *x64-setup.exe) echo "Lyceum-$V-Windows-Setup.exe" ;;
               *x64_en-US.msi) echo "Lyceum-$V-Windows-Installer.msi" ;;
               *.AppImage) echo "Lyceum-$V-Linux.AppImage" ;;
               *amd64.deb) echo "Lyceum-$V-Linux-Ubuntu-Debian.deb" ;;
               *.rpm) echo "Lyceum-$V-Linux-Fedora.rpm" ;;
-              *.app.tar.gz|*.app.tar.gz.sig) echo "DELETE" ;;
+              *.app.tar.gz) echo "Lyceum-$V-Mac-update.app.tar.gz" ;;
               *) echo "" ;;
             esac
           }
@@ -111,7 +115,15 @@ jobs:
             old=$(echo "$assets" | awk -v n="$n" '$2==n {print $1}')
             [ -n "$old" ] && gh api -X DELETE "repos/$REPO/releases/assets/$old" || true
             gh api -X PATCH "repos/$REPO/releases/assets/$aid" -f name="$n" >/dev/null
+            echo "s#/$name\"#/$n\"#g" >> renames.sed
           done
+          # latest.json tells installed copies where the new version is: point it at the renamed files
+          if echo "$assets" | grep -q ' latest.json$' && [ -s renames.sed ]; then
+            gh release download "$TAG" -R "$REPO" -p latest.json -O latest.json --clobber
+            sed -i -f renames.sed latest.json
+            gh release upload "$TAG" latest.json -R "$REPO" --clobber
+            cat latest.json
+          fi
           cat > notes.md <<NOTES
           ## Download Lyceum $V
 
@@ -131,6 +143,8 @@ jobs:
           - **Mac:** drag Lyceum into Applications, then right-click it and choose **Open**. If it says the app is damaged, run \`xattr -cr /Applications/Lyceum.app\` in Terminal.
           - **Windows:** if you see "Windows protected your PC", click **More info**, then **Run anyway**.
           - **Linux AppImage:** right-click it, open Properties, and allow it to run as a program.
+
+          Lyceum updates itself: when a new version comes out, it installs in the background and asks you to restart. The files ending in \`.sig\`, \`-update.app.tar.gz\` and \`latest.json\` are for that, so you can ignore them.
 
           You need an invite code from a friend to make an account. Lyceum is free, always. Made by Swifty.
           NOTES
