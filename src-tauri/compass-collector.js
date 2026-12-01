@@ -78,7 +78,7 @@
       var cls = ev.find(function (e) { return e.activityType === 1; }) || ev[0];
       out.shape.event = keys(cls); out.shape.manager = keys(cls && (cls.managers || [])[0]);
       out.events = ev.map(function (e) {
-        var att = {}; Object.keys(e).forEach(function (k) { if (/attend|roll|absen|present/i.test(k) && (typeof e[k] !== 'object' || e[k] === null)) att[k] = e[k]; });
+        var att = {}; Object.keys(e).forEach(function (k) { if (/attend|roll|absen|present|inClass|running/i.test(k) && (typeof e[k] !== 'object' || e[k] === null)) att[k] = e[k]; });
         return { t: strip(e.title), l: strip(e.longTitleWithoutTime || e.longTitle), s: e.start, f: e.finish, a: !!e.allDay, k: e.activityType, c: e.backgroundColor || '',
           id: e.instanceId || e.activityId || '', act: e.activityId || null, subj: strip(e.subjectLongName || ''), p: e.period || null,
           rooms: (e.locations || []).map(function (l) { return strip(l.locationName || l.locationLongName || ''); }).filter(Boolean),
@@ -136,13 +136,25 @@
         return { id: t.id, n: strip(t.name), cls: strip(t.subjectName || t.activityName || ''), clsName: strip(t.activityName || ''), act: t.activityId || null, subjId: t.subjectId || null, yr: t.__g,
           cat: t.categoryId, due: t.dueDateTimestamp || st.dueDateTimestamp || null, made: t.createdTimestamp || null,
           st: st.submissionStatus, sub: st.submittedTimestamp || null, desc: strip(t.description).slice(0, 300),
-          items: (t.gradingItems || []).map(function (g) { return { id: g.id, n: strip(g.name), m: g.measureUniqueId || '', cm: g.commentType != null || /comment/i.test(g.name || ''), o: g.ordinal || 0, p: !!g.isPrimaryGrade }; }),
+          items: (t.gradingItems || []).map(function (g) { return { id: g.id, n: strip(g.name), m: g.measureUniqueId || '', cm: g.commentType != null || /comment/i.test(g.name || ''), o: g.ordinal || 0, p: !!g.isPrimaryGrade, max: typeof g.max === 'number' ? g.max : null }; }),
           res: res };
       });
       progress('results', 'done', marked);
     } catch (e) { hard(e); out.errors.push('learning tasks (' + e.message + ')'); progress('tasks', 'fail'); progress('results', 'fail'); }
 
-    // 4. Your class teachers (not relief teachers), then each new one's name and photo, once
+    // 4. Attendance for each subject this year (the same summary the Compass attendance page shows)
+    progress('attendance', 'run'); say('reading your attendance…');
+    try {
+      var jan = new Date(now.getFullYear(), 0, 1);
+      var at = await svc('Attendance.svc/GetAttendanceSummary', { startDate: jan.toISOString(), endDate: now.toISOString(), studentStatus: '2', inClass: ['0', '1'], okClass: ['0', '1'], vce: ['0', '1'], schl: ['0', '1'], perspective: '1', totalWholeDayLimit: '0', totalPartialDayLimit: '0', userId: String(uid) });
+      out.shape.attendance = keys((at || [])[0]);
+      out.attendance = (at || []).filter(function (a) { return !a.uid || a.uid === uid; }).slice(0, 40).map(function (a) {
+        return { sn: strip(a.sn || a.an || ''), p: a.p, c: a.counted, pa: a.pa || '', ta: a.ta, npa: a.npa, npu: a.npu, la: a.la, l: a.l, nc: a.notcounted };
+      });
+      progress('attendance', 'done', out.attendance.length);
+    } catch (e) { soft(e); out.errors.push('attendance (' + e.message + ')'); progress('attendance', 'fail'); }
+
+    // 5. Your class teachers (not relief teachers), then each new one's name and photo, once
     progress('teachers', 'run'); say('reading your classes and teachers…');
     try {
       var ct = await svc('Communications.svc/GetClassTeacherDetailsByStudent', { userId: uid });

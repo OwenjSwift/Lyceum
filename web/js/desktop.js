@@ -23,7 +23,8 @@ async function cxSyncNow(manual = false, show = false) {
   catch (e) { cxWaiting = false; cxProg.fail = String(e || 'Couldn’t open Compass.'); drawSyncProgress(); if (manual && !$('.syncp')) toast(cxProg.fail); }
   setTimeout(() => { cxWaiting = false; }, 90e3);
 }
-const cxKnownTeachers = () => Object.entries(cx().teachers || {}).filter(([, t]) => t && t.at > Date.now() - 120 * 864e5).map(([id]) => +id).filter(Number.isFinite);
+// Teachers Lyceum already has (or can't get: some schools don't let students look staff up, so after one refusal it stops asking for 30 days)
+const cxKnownTeachers = () => { const c = cx(); if (c.noPhotos > Date.now() - 30 * 864e5) return [...new Set((c.classes || []).flatMap(x => x.ids || []))]; return Object.entries(c.teachers || {}).filter(([, t]) => t && t.at > Date.now() - 120 * 864e5).map(([id]) => +id).filter(Number.isFinite); };
 
 /* ---------- the sync screen: each part with a spinner, then a tick ---------- */
 const CX_STEPS = [
@@ -31,6 +32,7 @@ const CX_STEPS = [
   ['timetable', 'Syncing your timetable', 'cal'],
   ['tasks', 'Syncing learning tasks', 'check'],
   ['results', 'Syncing results', 'chart'],
+  ['attendance', 'Syncing attendance', 'clock'],
   ['teachers', 'Syncing classes and teachers', 'note'],
   ['photos', 'Getting teacher photos', 'user'],
 ];
@@ -49,7 +51,7 @@ function drawSyncProgress() {
   el.innerHTML = CX_STEPS.map(([k, label, icon], i) => {
     let st = P[k]?.state || (cxProg.done ? 'done' : !any && i === 0 && !cxProg.fail ? 'run' : 'wait');
     if (cxProg.fail && st !== 'done') st = 'fail';
-    const n = P[k]?.n, note = n == null ? '' : k === 'timetable' ? `${n} classes and events` : k === 'tasks' ? `${n} found` : k === 'results' ? `${n} marked` : k === 'teachers' ? `${n} teachers` : k === 'photos' ? (st === 'done' && !n ? 'Already saved' : `${n} done`) : '';
+    const n = P[k]?.n, note = n == null ? '' : k === 'timetable' ? `${n} classes and events` : k === 'tasks' ? `${n} found` : k === 'results' ? `${n} marked` : k === 'attendance' ? `${n} subjects` : k === 'teachers' ? `${n} teachers` : k === 'photos' ? (st === 'done' && !n ? 'Already saved' : `${n} done`) : '';
     return `<div class="pair-row syncp-row ${st}" style="--d:${i * 60}ms"><span class="pair-ic">${ic(icon, 'sm')}</span><div class="pair-tx"><b>${label}</b><small>${st === 'fail' ? 'Didn’t come across' : st === 'wait' ? 'Waiting' : note || (st === 'run' ? 'Working…' : 'Done')}</small></div><span class="syncp-st">${st === 'run' ? '<span class="spin"></span>' : st === 'done' ? ic('check', 'sm') : st === 'fail' ? ic('x', 'sm') : ''}</span></div>`;
   }).join('');
   const sub = $('#syncpSub');
@@ -89,7 +91,16 @@ function compassFor(sid) {
     const tally = {}; for (const e of c.events || []) if (cxSubOf(e.t) === sid) { const x = (e.staff || [])[0]?.code || String(e.l || '').split(/\s+-\s+/).pop() || ''; if (x && x.length <= 30 && !/\d/.test(x)) tally[x] = (tally[x] || 0) + 1; }
     teacher = Object.entries(tally).sort((a, b) => b[1] - a[1])[0]?.[0] || '';
   }
-  return { results, tasks: mine, teacher, teachers, ids, attendance: c.attendance?.[sid] || null };
+  return { results, tasks: mine, teacher, teachers, ids, attendance: cxAttFor(sid) };
+}
+// Attendance for one subject from Compass's attendance summary
+function cxAttFor(sid) {
+  const rows = (S.compass?.att || []).filter(a => a.sn && cxSubOf(a.sn) === sid);
+  if (!rows.length) return null;
+  const p = rows.reduce((n, a) => n + (+a.p || 0), 0), c = rows.reduce((n, a) => n + (+a.c || 0), 0);
+  const pa = rows.length === 1 ? parseFloat(String(rows[0].pa).replace('%', '')) : NaN;
+  const pct = isFinite(pa) ? Math.round(pa) : c ? Math.round(100 * p / c) : null;
+  return pct == null ? null : { pct, present: Math.round(p), total: Math.round(c) };
 }
 // Who takes one class: the usual teacher, or a relief teacher (CRT), who never has a photo in Compass.
 function sessionTeacher(ev, sid) {

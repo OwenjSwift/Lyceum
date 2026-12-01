@@ -169,23 +169,7 @@ const CARD = {
     return `<div class="card-h"><h2>Timer</h2><button class="link" data-a="nav" data-v="study">Study</button></div><div class="qt"><b class="num" data-timer>${mmss(tNow())}</b><small class="faint">${t.mode === 'free' ? 'Stopwatch' : t.phase === 'focus' ? m[0] : 'Break'} · ${esc(sub(t.sub).name)}</small></div><div class="rv-btns" style="margin-top:10px"><button class="btn acc" data-a="tGo">${ic(t.running ? 'pause' : 'play')}${t.running ? 'Pause' : 'Start'}</button>${size !== 'small' ? `<button class="btn" data-a="tReset">${ic('reset')}Reset</button>` : ''}</div>`;
   },
 };
-function vHome() {
-  const t = today(), h = new Date().getHours(), g = h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
-  const nm = S.settings.name?.trim();
-  const cards = S.settings.home.filter(c => c.on);
-  return header(`${g}${nm ? ', ' + esc(nm) : ''}`, fmtLong(t), `<button class="iconbtn" data-a="homeEdit" aria-label="Edit Home">${ic('grid', 'sm')}</button>`) +
-    (cards.length ? `<div class="hgrid">${cards.map(c => `<section class="card hc ${c.size}" data-card="${c.k}">${CARD[c.k](c.size)}</section>`).join('')}</div>` : `<div class="empty">${ic('grid')}<b>Your Home is empty</b>Choose what shows here.<div style="margin-top:12px"><button class="btn acc" data-a="homeEdit">Edit Home</button></div></div>`);
-}
-function homeSheet() {
-  const H = S.settings.home;
-  openSheet(`<div class="sh-h"><h2>Edit Home</h2><button class="iconbtn" data-a="closeSheet" aria-label="Close">${ic('x', 'sm')}</button></div>
-  <p class="muted" style="margin-top:0">Pick the cards you want, their size and their order.</p>
-  <div class="list">${H.map((c, i) => `<div class="li hc-li ${c.on ? '' : 'off'}"><button class="toggle ${c.on ? 'on' : ''}" data-a="hcTog" data-i="${i}" aria-label="Show ${HOME_CARDS[c.k][0]}"></button><div class="lt">${HOME_CARDS[c.k][0]}</div>
-   <div class="seg sm">${['small', 'medium', 'large'].map(z => `<button class="${c.size === z ? 'on' : ''}" data-a="hcSize" data-i="${i}" data-z="${z}" aria-label="${z}">${z[0].toUpperCase()}</button>`).join('')}</div>
-   <button class="iconbtn sm" data-a="hcMove" data-i="${i}" data-d="-1" aria-label="Move up" ${i === 0 ? 'disabled' : ''}>${ic('chevU', 'sm')}</button><button class="iconbtn sm" data-a="hcMove" data-i="${i}" data-d="1" aria-label="Move down" ${i === H.length - 1 ? 'disabled' : ''}>${ic('chevD', 'sm')}</button></div>`).join('')}</div>
-  <p class="faint" style="font-size:12.5px;margin:10px 4px 0">S, M and L work like widget sizes: on a laptop small is a third of the width, medium is half and large is the full row.</p>
-  <div class="sh-foot"><span class="grow"></span><button class="btn acc" data-a="closeSheet">Done</button></div>`);
-}
+// vHome and homeSheet live in home.js
 
 /* ---------- CALENDAR ---------- */
 let calAnim = '';

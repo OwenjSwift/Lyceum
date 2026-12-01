@@ -29,7 +29,8 @@ function cxPercent(r) {
   if ((m = v.match(/^(\d+(?:\.\d+)?)\s*%$/))) return +m[1];
   if ((m = v.match(/^(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)$/)) && +m[2]) return 100 * m[1] / m[2];
   const out = String(r.item?.n || '').match(/out of\s*(\d+(?:\.\d+)?)/i); if (out && /^\d+(\.\d+)?$/.test(v) && +out[1]) return 100 * v / out[1];
-  if (/percent/i.test(r.item?.m || r.item?.n || '') && /^\d+(\.\d+)?$/.test(v)) return +v;
+  if (/percent|%/i.test(r.item?.m || r.item?.n || '') && /^\d+(\.\d+)?$/.test(v) && +v <= 100) return +v;
+  if (r.item?.max > 0 && /^\d+(\.\d+)?$/.test(v)) return 100 * v / r.item.max;
   return null;
 }
 const cxMarked = () => cx().tasks.filter(t => (t.res || []).length);
@@ -63,6 +64,8 @@ function cxTakeIn(d) {
   if (Array.isArray(d.classes)) c.classes = d.classes.slice(0, 40);
   if (Array.isArray(d.groups)) c.groups = d.groups;
   if (d.shape) c.shape = d.shape;
+  if (Array.isArray(d.attendance)) c.att = d.attendance.slice(0, 40);
+  if ((d.errors || []).some(e => /teacher photos/.test(e))) c.noPhotos = Date.now();
   c.lastErr = (d.errors || []).length ? { at: Date.now(), why: d.errors.join('; ').slice(0, 400) } : null; // which fields Compass sent (names only), to help fix sync problems
   if (d.teachers && typeof d.teachers === 'object') { c.teachers = { ...(c.teachers || {}) }; for (const [id, t] of Object.entries(d.teachers).slice(0, 40)) if (t && typeof t === 'object') c.teachers[id] = { n: String(t.n || '').slice(0, 60), code: String(t.code || '').slice(0, 12), photo: /^data:image\/jpeg;base64,/.test(t.photo || '') && t.photo.length < 30000 ? t.photo : null, at: t.at || Date.now() }; }
   if (!c.prefs.timetable) c.prefs.timetable = (c.events || []).length ? 'compass' : 'ical';
@@ -87,6 +90,7 @@ function pairRows(d) {
     { k: 'tasks', icon: 'check', t: 'Learning tasks', s: `${tasks.length} tasks · ${soon} due in the next 2 weeks`, ok: !!tasks.length, ctl: `<button class="toggle ${c.prefs.tasks ? 'on' : ''}" data-a="cxPref" data-k="tasks" aria-label="Add learning tasks to my Tasks"></button>`, note: 'Adds them to Tasks, with reminders' },
     { k: 'results', icon: 'chart', t: 'Results', s: `${marked} marked task${marked === 1 ? '' : 's'}`, ok: !!marked, ctl: `<button class="toggle ${c.prefs.results ? 'on' : ''}" data-a="cxPref" data-k="results" aria-label="Show results"></button>` },
     { k: 'reports', icon: 'file', t: 'Reports', s: c.reports.length ? `${c.reports.length} report${c.reports.length === 1 ? '' : 's'} saved` : 'Add the ZIP from Compass’s “Download All Semester Reports”', ok: !!c.reports.length, ctl: `<button class="btn sm" data-a="cxReportPick">${c.reports.length ? 'Add more' : 'Add ZIP'}</button>` },
+    { k: 'attendance', icon: 'clock', t: 'Attendance', s: (c.att || []).length ? `${c.att.length} subjects this year` : 'Comes with the next sync in Lyceum 1.3', ok: !!(c.att || []).length },
     { k: 'teachers', icon: 'user', t: 'Classes and teachers', s: (c.classes || []).length ? `${c.classes.length} classes · ${Object.keys(c.teachers || {}).length} teachers` : 'Nothing came across yet', ok: !!(c.classes || []).length },
   ];
 }
@@ -151,32 +155,7 @@ async function cxImportReports(files) {
   save(); if (UI.view === 'results') render(); toast(added ? `${added} report${added === 1 ? '' : 's'} added` : 'Those reports are already here');
 }
 
-/* ---------- Results view ---------- */
-function vResults() {
-  const c = cx(), tab = UI.resTab || 'results';
-  const head = header('Results', c.at ? `Compass · synced ${ago(c.at)}` : 'Compass', `<button class="btn" data-a="cxPair">${ic('spark', 'sm')}Sync settings</button>`);
-  const seg = `<div class="seg res-seg"><button class="${tab === 'results' ? 'on' : ''}" data-a="resTab" data-v="results">Results</button><button class="${tab === 'reports' ? 'on' : ''}" data-a="resTab" data-v="reports">Reports</button></div>`;
-  if (tab === 'reports') {
-    const reps = [...c.reports].sort((a, b) => (b.y - a.y) || (b.s - a.s) || b.added - a.added);
-    return head + seg + `<input type="file" id="cxFile" accept=".zip,application/zip,application/pdf" multiple hidden>
-     ${reps.length ? `<div class="list rep-list">${reps.map(r => `<a class="li rep" href="${fileUrl(r.path)}" target="_blank" rel="noopener"><span class="rep-ic">${ic('file', 'sm')}</span><div class="lt">${esc(r.title)}<small>${esc(r.name)} · ${fmtBytes(r.size)}</small></div>${ic('chevR', 'sm')}</a>`).join('')}</div>
-       <button class="btn" style="margin-top:12px" data-a="cxReportPick">${ic('plus', 'sm')}Add reports</button>`
-      : `<div class="empty">${ic('file')}<b>No reports yet</b>In Compass, open Reports and choose “Download All Semester Reports”. Then add the ZIP here.<div style="margin-top:12px"><button class="btn acc" data-a="cxReportPick">Add the ZIP</button></div></div>`}`;
-  }
-  if (!c.prefs.results || !cxMarked().length) return head + seg + `<div class="empty">${ic('chart')}<b>${c.at ? 'No marked tasks yet' : 'Connect Compass'}</b>${c.at ? 'Marked learning tasks show here after your next sync.' : 'Your marks, comments and reports, all in one place.'}<div style="margin-top:12px"><button class="btn acc" data-a="cxPair">${c.at ? 'Sync settings' : 'Set up Compass sync'}</button></div></div>`;
-  const groups = new Map();
-  for (const t of cxMarked()) { const sid = cxSubOf(t.cls); const k = sid || 'cls:' + t.cls; if (!groups.has(k)) groups.set(k, { sid, name: sid ? sub(sid).name : t.cls, list: [] }); groups.get(k).list.push(t); }
-  const when = t => cxTime(t.due) || cxTime(t.made) || 0;
-  const cards = [...groups.values()].sort((a, b) => a.name.localeCompare(b.name)).map(g => {
-    g.list.sort((a, b) => when(b) - when(a));
-    const pcts = g.list.map(t => cxPercent(cxMain(t))).filter(x => x != null), avg = pcts.length ? Math.round(pcts.reduce((a, b) => a + b, 0) / pcts.length) : null;
-    return `<section class="card res-card" style="${pv(g.sid)}"><div class="card-h"><h2><span class="dot"></span> ${esc(g.name)}</h2>${avg != null ? `<span class="res-avg num">${avg}%<small>average</small></span>` : ''}</div>
-     ${g.list.map(t => { const m = cxMain(t), items = new Map((t.items || []).map(x => [x.id, x])); const open = UI.resOpen === t.id;
-       return `<div class="res-row ${open ? 'open' : ''}"><button class="res-top" data-a="resOpen" data-id="${t.id}"><div class="lt"><b>${esc(t.n)}</b><small>${when(t) ? esc(fmtD(new Date(when(t)))) : ''}${t.cat && cx().cats.find(x => x.id === t.cat) ? ' · ' + esc(cx().cats.find(x => x.id === t.cat).n) : ''}</small></div>${m ? `<span class="res-val num">${esc(m.v)}</span>` : ''}${ic('chevR', 'sm')}</button>
-        ${open ? `<div class="res-more">${(t.res || []).map(r => { const it = items.get(r.id); return it?.cm ? `<p class="res-cm">${esc(r.v)}</p>` : `<div class="res-item"><span>${esc(it?.n || 'Result')}</span><b class="num">${esc(r.v)}</b></div>`; }).join('')}</div>` : ''}</div>`; }).join('')}</section>`;
-  }).join('');
-  return head + seg + `<div class="res-grid">${cards}</div>`;
-}
+/* ---------- Results view: see results.js ---------- */
 function fmtD(d) { return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' }); }
 after.results = () => { const inp = $('#cxFile'); if (inp) inp.onchange = () => { const f = [...inp.files]; inp.value = ''; cxImportReports(f); }; };
 

@@ -41,7 +41,7 @@ function sessionCard(sid, C) {
     <div class="sess-grid">
      <div class="sess-cell"><small>Room</small><b>${esc(ev.loc || C.room || '—')}</b></div>
      <div class="sess-cell sess-t">${tAvatar(relief ? null : t || (C.cx?.teachers || [])[0])}<div><small>${relief ? 'Relief teacher' : 'Teacher'}</small><b>${esc(relief ? (t.code || 'Relief teacher') : (t?.n || C.teacher || '—'))}</b>${relief && C.teacher ? `<span class="faint">Usually ${esc(C.teacher)}</span>` : ''}</div></div>
-     <div class="sess-cell"><small>Your attendance</small><b>${att ? esc(String(att[1])) : past ? (ev.att?.rollMarked ? 'Marked' : 'Not marked yet') : '—'}</b></div>
+     <div class="sess-cell"><small>Your attendance</small><b>${att ? esc(String(att[1])) : past ? (ev.att?.rollMarked ? 'Roll marked' : 'Not marked yet') : '—'}</b></div>
     </div></section>`;
 }
 function vClass() {
@@ -62,7 +62,7 @@ function vClass() {
    ${sessionCard(sid, C)}
    <div class="cstats">
     ${stat('Next class', C.next ? whenLabel(C.next.start) : '—', C.next ? esc(C.next.loc || '') : 'Nothing on the timetable')}
-    ${stat('Attendance', att?.pct != null ? att.pct + '%' : '—', att?.pct != null ? `${att.present} of ${att.total} classes` : 'Comes from Compass sync')}
+    ${stat('Attendance', att?.pct != null ? att.pct + '%' : '—', att?.pct != null ? (att.total ? `${att.present} of ${att.total} classes` : 'This year') : 'Comes from Compass sync')}
     ${stat('To do', open.length, open.length ? `Next due ${rel(open[0].due).toLowerCase()}` : 'All caught up')}
     ${stat('Average', avg != null ? avg + '%' : '—', res.length ? `${res.length} marked task${res.length > 1 ? 's' : ''}` : 'Results from Compass')}
    </div>
