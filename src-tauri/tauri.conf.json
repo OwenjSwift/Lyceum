@@ -31,7 +31,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDE2NTg3QTI0QzA0RTdBRkEKUldUNmVrN0FKSHBZRnA4Y3lBaDRsVUFPNjBRd0lpT2FRM1JaeFd2alNpYUo4NGcwUE96bTdTb2MK",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDYwQTUzREFBQ0IyODkyQjQKUldTMGtpakxxajJsWUNhZmdqOUxkMEtlTUJ6bUI5SFUvZnZZc1d5eEtJdFc5MThSckVwWWl5RjMK",
       "endpoints": [
         "https://github.com/OwenjSwift/Schoolify/releases/latest/download/latest.json"
       ],
