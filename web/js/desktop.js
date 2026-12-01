@@ -1,16 +1,20 @@
 /* Lyceum desktop app bridge. In the downloaded app (Mac, Windows, Linux) the app opens Compass in its own
    window, you sign in there once, and the app reads your timetable, learning tasks and results (read only).
-   Syncing is gentle so Compass never sees unusual traffic: once when the app opens (if it's been 2 hours),
-   then every 3 hours on school days and once a day on weekends, never more than 8 times a day.
-   Each sync is about 4 requests, so that's at most ~32 a day. */
+   Lyceum never types or stores your Compass password and never signs in for you, so it can't trigger
+   Compass's lock for wrong or repeated sign-ins. Syncing is gentle on top of that: when the app opens
+   (if it's been 4 hours), then every 6 hours on school days and once a day on weekends, never more than
+   4 times a day (about 4 requests each). If Compass ever refuses or says the account is locked,
+   automatic syncing stops for 24 hours. */
 const DESK = !!window.__TAURI__?.core;
-const CX_GAP = 2 * 3600e3, CX_TICK = 3 * 3600e3, CX_DAY_MAX = 8, CX_MANUAL_GAP = 10 * 60e3;
+const CX_GAP = 4 * 3600e3, CX_TICK = 6 * 3600e3, CX_DAY_MAX = 4, CX_MANUAL_GAP = 15 * 60e3;
+const cxPaused = () => ls.get('lyceum:cxpause', 0) > Date.now();
 const cxLog = () => ls.get('lyceum:cxlog', []).filter(t => t > Date.now() - 864e5);
 const cxCanSync = manual => { const log = cxLog(), last = log[log.length - 1] || 0; return log.length < CX_DAY_MAX && Date.now() - last > (manual ? CX_MANUAL_GAP : CX_GAP); };
 let cxWaiting = false;
 async function cxSyncNow(manual = false, show = false) {
   if (!DESK) return;
   const c = cx(); if (!c.school) { if (manual) openCompassConnect(); return; }
+  if (!manual && cxPaused()) return;
   if (!cxCanSync(manual)) { if (manual) toast(cxLog().length >= CX_DAY_MAX ? 'Compass has synced enough today. It’ll sync again tomorrow.' : 'Synced a few minutes ago. Try again soon.'); return; }
   if (cxWaiting) return;
   cxWaiting = true; ls.set('lyceum:cxlog', [...cxLog(), Date.now()]);
@@ -34,7 +38,7 @@ function compassDesktopSection() {
    <div class="li"><span class="avatar">C</span><div class="lt">${c.school ? `${esc(c.school)}.compass.education` : 'Not connected'}<small>${c.at ? `Synced ${ago(c.at)} · ${c.tasks.length} learning tasks` : c.school ? 'Waiting for the first sync' : 'Brings in your timetable, learning tasks and results.'}</small></div>${c.school ? `<button class="btn" data-a="cxSyncNow">Sync now</button>` : `<button class="btn acc" data-a="cxConnect">Connect</button>`}</div>
    ${c.school ? `<div class="li"><div class="lt">What Lyceum uses<small>Timetable, learning tasks and results</small></div><button class="btn" data-a="cxPair">Review</button></div>
    <div class="li"><div class="lt">Sign in again or change school</div><button class="btn" data-a="cxConnect">Open Compass</button></div>` : ''}
-  </div><p class="faint sec-note" style="margin-top:8px">Syncs when the app opens, then every few hours. It stays well under Compass’s limits, so your account won’t get flagged.</p></section>`;
+  </div><p class="faint sec-note" style="margin-top:8px">Lyceum never signs in for you or keeps your Compass password. It reads Compass at most 4 times a day, and stops for a day if Compass ever says no.</p></section>`;
 }
 // What the class pages show from Compass for one subject
 function compassFor(sid) {
@@ -60,6 +64,8 @@ if (DESK) {
   window.__TAURI__.event.listen('compass-data', ev => {
     cxWaiting = false;
     const d = ev.payload; if (!d || typeof d !== 'object') return;
+    if (d.locked || d.denied) { ls.set('lyceum:cxpause', Date.now() + 864e5); toast(d.locked ? 'Compass says this account is locked. Lyceum won’t sync with Compass for 24 hours.' : 'Compass said no, so Lyceum will pause Compass syncing for 24 hours.'); return; }
+    if ((d.errors || []).length && !(d.events || d.tasks)) ls.set('lyceum:cxpause', Date.now() + 864e5);
     const first = !cx().at;
     const go = () => { cxTakeIn(d); cxIncoming = d; cxApply(); if (first) openPairing(d); else toast('Compass synced'); if (d.errors?.length) toast('Some parts didn’t come across: ' + d.errors.join(', ')); };
     if (Sync.ready) go(); else { const t = setInterval(() => { if (Sync.ready) { clearInterval(t); go(); } }, 300); }

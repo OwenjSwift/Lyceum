@@ -38,9 +38,9 @@ Your notes and tasks sync between your phone and laptop. Compass syncs from the 
 
 ## How Compass sync works
 
-- Lyceum opens Compass in its own window and you sign in there, like in a browser. **Your Compass password never leaves Compass.**
+- Lyceum opens Compass in its own window and you sign in there, like in a browser. **Lyceum never types, saves or sends your Compass password, and never signs in for you**, so it can't trigger Compass's lock for repeated sign-ins.
 - Lyceum then reads your timetable, learning tasks and results with the same read-only requests the Compass website makes. It never changes anything on Compass.
-- It syncs gently so your account is never flagged: when the app opens (if it's been 2 hours), then every 3 hours on school days and once a day on weekends. That's at most 8 syncs a day, about 4 requests each. The app also has a hard limit of 12 a day built in.
+- It syncs gently: when the app opens (if it’s been 4 hours), then every 6 hours on school days and once a day on weekends. That's at most 4 syncs a day, about 4 requests each, with a hard limit of 6 a day built into the app. If Compass ever refuses or shows a locked account, Lyceum stops syncing for 24 hours.
 - Each subject gets a **class page** with your teacher, room, next class, tasks, results and resources.
 - Reports: in Compass, choose "Download All Semester Reports", then add the ZIP in Lyceum under **Results, Reports**.
 

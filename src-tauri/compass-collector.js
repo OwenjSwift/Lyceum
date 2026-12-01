@@ -1,6 +1,6 @@
 /* Runs inside Lyceum's Compass window only. When Lyceum has asked for a sync, it reads your timetable
    and learning tasks with the same read-only calls the Compass website uses, then hands them to Lyceum.
-   It never changes anything on Compass and never sees your password. About 4 requests per sync. */
+   It never changes anything on Compass and never sees your password. About 4 requests per sync, and it stops at the first refusal. */
 (function () {
   if (window.top !== window || !/\.compass\.education$/i.test(location.hostname)) return;
   var T = window.__TAURI_INTERNALS__; if (!T) return;
@@ -10,7 +10,7 @@
   var strip = function (h) { var d = document.createElement('div'); d.innerHTML = String(h || ''); d.querySelectorAll('strike,s,del,script,style').forEach(function (x) { x.remove(); }); return (d.textContent || '').replace(/\s+/g, ' ').trim(); };
   var call = async function (svc, body) {
     var r = await fetch('/Services/' + svc + (svc.indexOf('?') >= 0 ? '&' : '?') + 'sessionstate=readonly', { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json; charset=utf-8', accept: 'application/json' }, body: JSON.stringify(body || {}) });
-    if (!r.ok) throw new Error(svc.split('/')[0] + ' answered ' + r.status);
+    if (!r.ok) { var er = new Error(svc.split('/')[0] + ' answered ' + r.status); er.stop = r.status === 401 || r.status === 403 || r.status === 429 || r.status >= 500; throw er; }
     return (await r.json()).d;
   };
   var badge;
@@ -33,11 +33,11 @@
       say('reading your timetable…');
       var ev = await call('Calendar.svc/GetCalendarEventsByUser', { userId: uid, homePage: true, activityId: null, locationId: null, staffIds: null, startDate: ymd(from), endDate: ymd(to), page: 1, start: 0, limit: 1500 });
       out.events = (ev || []).map(function (e) { return { t: strip(e.title), l: strip(e.longTitleWithoutTime || e.longTitle), s: e.start, f: e.finish, a: !!e.allDay, k: e.activityType, c: e.backgroundColor || '', id: e.instanceId || e.activityId || '' }; });
-    } catch (e) { out.errors.push('timetable'); }
+    } catch (e) { if (e.stop) throw e; out.errors.push('timetable'); }
     try {
       say('reading your learning tasks…');
       var lt = await call('LearningTasks.svc/GetAllLearningTasksByUserId', { userId: uid, forceTaskId: 0, page: 1, start: 0, limit: 300, sort: '[{"property":"dueDateTimestamp","direction":"DESC"}]' });
-      var cats = []; try { cats = await call('LearningTasks.svc/GetAllTaskCategories', { page: 1, start: 0, limit: 200 }); } catch (e) {}
+      var cats = []; try { cats = await call('LearningTasks.svc/GetAllTaskCategories', { page: 1, start: 0, limit: 200 }); } catch (e) { if (e.stop) throw e; }
       out.cats = (cats || []).map(function (c) { return { id: c.categoryId, n: c.categoryName, c: c.categoryColour }; });
       out.tasks = ((lt && lt.data) || []).map(function (t) {
         var st = (t.students || [])[0] || {};
@@ -46,11 +46,14 @@
           items: (t.gradingItems || []).map(function (g) { return { id: g.id, n: strip(g.name), m: g.measureUniqueId || '', cm: g.commentType != null, o: g.ordinal || 0 }; }),
           res: (st.results || []).filter(function (r) { return r.result != null && String(r.result).trim() !== ''; }).map(function (r) { return { id: r.taskGradingItemId, v: strip(r.result).slice(0, 600) }; }) };
       });
-    } catch (e) { out.errors.push('learning tasks'); }
+    } catch (e) { if (e.stop) throw e; out.errors.push('learning tasks'); }
     return out;
   }
 
+  var locked = function () { return /account is locked|too many (failed|attempts)/i.test(document.body ? document.body.innerText : ''); };
   async function start() {
+    // Lyceum never fills in or submits the sign-in form. If Compass shows a lock, tell Lyceum to back off.
+    if (locked()) { if (await invoke('compass_should_sync')) invoke('compass_done', { payload: { locked: true, at: Date.now() } }); invoke('compass_login'); return; }
     if (isLogin()) { invoke('compass_login'); return; }
     // wait for Compass to finish loading who you are
     for (var i = 0; i < 40 && !(window.Compass && window.Compass.organisationUserId); i++) await new Promise(function (r) { setTimeout(r, 250); });
@@ -62,7 +65,9 @@
       say('done');
       await invoke('compass_done', { payload: out });
     } catch (e) {
-      if (String(e && e.message) === 'not signed in') invoke('compass_login'); else say('couldn’t sync: ' + (e && e.message || e));
+      if (String(e && e.message) === 'not signed in') invoke('compass_login');
+      else if (e && e.stop) { say('Compass said no, pausing for a day'); invoke('compass_done', { payload: { denied: true, at: Date.now() } }); }
+      else say('couldn’t sync: ' + (e && e.message || e));
     }
     setTimeout(function () { if (badge) badge.remove(); badge = null; }, 2500);
   }

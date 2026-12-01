@@ -24,9 +24,10 @@ document.addEventListener('click', function (e) {
 "#;
 
 // A backstop so the app can never hammer Compass, whatever the page asks for:
-// at most 12 syncs in 24 hours and never two within a minute (each sync is about 4 requests).
-const MAX_PER_DAY: usize = 12;
-const MIN_GAP: Duration = Duration::from_secs(60);
+// at most 6 syncs in 24 hours and never two within 10 minutes (each sync is about 4 requests).
+// Lyceum never types or stores a Compass password, so it can't cause sign-in lockouts.
+const MAX_PER_DAY: usize = 6;
+const MIN_GAP: Duration = Duration::from_secs(600);
 
 #[derive(Default)]
 struct CompassState {
