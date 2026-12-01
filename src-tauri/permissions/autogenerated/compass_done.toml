@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-compass-done"
+description = "Enables the compass_done command without any pre-configured scope."
+commands.allow = ["compass_done"]
+
+[[permission]]
+identifier = "deny-compass-done"
+description = "Denies the compass_done command without any pre-configured scope."
+commands.deny = ["compass_done"]

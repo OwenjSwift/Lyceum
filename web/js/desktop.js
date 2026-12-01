@@ -1,0 +1,71 @@
+/* Lyceum desktop app bridge. In the downloaded app (Mac, Windows, Linux) the app opens Compass in its own
+   window, you sign in there once, and the app reads your timetable, learning tasks and results (read only).
+   Syncing is gentle so Compass never sees unusual traffic: once when the app opens (if it's been 2 hours),
+   then every 3 hours on school days and once a day on weekends, never more than 8 times a day.
+   Each sync is about 4 requests, so that's at most ~32 a day. */
+const DESK = !!window.__TAURI__?.core;
+const CX_GAP = 2 * 3600e3, CX_TICK = 3 * 3600e3, CX_DAY_MAX = 8, CX_MANUAL_GAP = 10 * 60e3;
+const cxLog = () => ls.get('lyceum:cxlog', []).filter(t => t > Date.now() - 864e5);
+const cxCanSync = manual => { const log = cxLog(), last = log[log.length - 1] || 0; return log.length < CX_DAY_MAX && Date.now() - last > (manual ? CX_MANUAL_GAP : CX_GAP); };
+let cxWaiting = false;
+async function cxSyncNow(manual = false, show = false) {
+  if (!DESK) return;
+  const c = cx(); if (!c.school) { if (manual) openCompassConnect(); return; }
+  if (!cxCanSync(manual)) { if (manual) toast(cxLog().length >= CX_DAY_MAX ? 'Compass has synced enough today. It’ll sync again tomorrow.' : 'Synced a few minutes ago. Try again soon.'); return; }
+  if (cxWaiting) return;
+  cxWaiting = true; ls.set('lyceum:cxlog', [...cxLog(), Date.now()]);
+  if (manual) toast('Syncing with Compass…');
+  try { await window.__TAURI__.core.invoke('compass_sync', { school: c.school, show }); }
+  catch (e) { cxWaiting = false; if (manual) toast(String(e || 'Couldn’t open Compass.')); }
+  setTimeout(() => { cxWaiting = false; }, 90e3);
+}
+function openCompassConnect() {
+  const c = cx();
+  openSheet(`<div class="sh-h"><h2>Connect Compass</h2><button class="iconbtn" data-a="closeSheet" aria-label="Close">${ic('x', 'sm')}</button></div>
+   <p class="muted" style="margin-top:0">Lyceum opens Compass in a window. Sign in like normal, and Lyceum reads your timetable, learning tasks and results. It only reads, and your Compass password never leaves Compass.</p>
+   <div class="field"><label class="flabel" for="cxSchool">Your school’s Compass address</label><div class="cx-addr"><span>https://</span><input class="inp" id="cxSchool" value="${esc(c.school)}" placeholder="yourschool-vic" autocapitalize="none" spellcheck="false"><span>.compass.education</span></div><small class="faint">Copy it from the address bar when you’re on Compass.</small></div>
+   <div class="sh-foot"><span class="grow"></span><button class="btn" data-a="closeSheet">Cancel</button><button class="btn acc" data-a="cxConnectGo">Open Compass</button></div>`);
+  setTimeout(() => $('#cxSchool')?.focus(), 60);
+}
+function compassDesktopSection() {
+  const c = cx();
+  if (!DESK) return `<section id="compasssync"><h2>Compass sync</h2><div class="list"><div class="li"><span class="avatar">C</span><div class="lt">${c.at ? `Synced ${ago(c.at)} from the desktop app` : 'Sync Compass with the desktop app'}<small>${c.at ? 'Your timetable, learning tasks and results come across from the Lyceum app on your laptop.' : 'Download Lyceum for Mac, Windows or Linux, sign in to Compass there once, and your timetable, tasks and results show up here too.'}</small></div>${c.at ? '<button class="btn" data-a="cxPair">Review</button>' : ''}</div></div></section>`;
+  return `<section id="compasssync"><h2>Compass sync</h2><div class="list">
+   <div class="li"><span class="avatar">C</span><div class="lt">${c.school ? `${esc(c.school)}.compass.education` : 'Not connected'}<small>${c.at ? `Synced ${ago(c.at)} · ${c.tasks.length} learning tasks` : c.school ? 'Waiting for the first sync' : 'Brings in your timetable, learning tasks and results.'}</small></div>${c.school ? `<button class="btn" data-a="cxSyncNow">Sync now</button>` : `<button class="btn acc" data-a="cxConnect">Connect</button>`}</div>
+   ${c.school ? `<div class="li"><div class="lt">What Lyceum uses<small>Timetable, learning tasks and results</small></div><button class="btn" data-a="cxPair">Review</button></div>
+   <div class="li"><div class="lt">Sign in again or change school</div><button class="btn" data-a="cxConnect">Open Compass</button></div>` : ''}
+  </div><p class="faint sec-note" style="margin-top:8px">Syncs when the app opens, then every few hours. It stays well under Compass’s limits, so your account won’t get flagged.</p></section>`;
+}
+// What the class pages show from Compass for one subject
+function compassFor(sid) {
+  const c = S.compass; if (!c?.at) return null;
+  const mine = c.tasks.filter(t => cxSubOf(t.cls) === sid);
+  const results = c.prefs?.results === false ? [] : mine.filter(t => (t.res || []).length).map(t => { const m = cxMain(t); return { name: t.n, date: cxTime(t.due) || cxTime(t.made), label: m ? m.v + (cxPercent(m) != null && !/%/.test(m.v) ? ' · ' + Math.round(cxPercent(m)) + '%' : '') : 'Marked', pct: cxPercent(m) }; }).sort((a, b) => (b.date || 0) - (a.date || 0));
+  const teach = (c.events || []).map(e => cxSubOf(e.t) === sid ? (String(e.l || '').split(/\s+-\s+/).pop() || '') : '').filter(x => x && x.length <= 30 && !/\d/.test(x));
+  const tally = {}; for (const t of teach) tally[t] = (tally[t] || 0) + 1;
+  return { results, teacher: Object.entries(tally).sort((a, b) => b[1] - a[1])[0]?.[0] || '', attendance: c.attendance?.[sid] || null };
+}
+Object.assign(A, {
+  cxConnect: () => openCompassConnect(),
+  cxConnectGo: async () => {
+    const v = $('#cxSchool').value.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\.compass\.education.*$/, '').replace(/[^a-z0-9-]/g, '');
+    if (!v) { toast('Type your school’s Compass address first.'); return; }
+    cx().school = v; save(); closeSheet();
+    try { await window.__TAURI__.core.invoke('compass_sync', { school: v, show: true }); } catch (e) { toast(String(e || 'Couldn’t open Compass.')); }
+  },
+  cxSyncNow: () => cxSyncNow(true),
+});
+if (DESK) {
+  document.documentElement.classList.add('desk');
+  window.__TAURI__.event.listen('compass-data', ev => {
+    cxWaiting = false;
+    const d = ev.payload; if (!d || typeof d !== 'object') return;
+    const first = !cx().at;
+    const go = () => { cxTakeIn(d); cxIncoming = d; cxApply(); if (first) openPairing(d); else toast('Compass synced'); if (d.errors?.length) toast('Some parts didn’t come across: ' + d.errors.join(', ')); };
+    if (Sync.ready) go(); else { const t = setInterval(() => { if (Sync.ready) { clearInterval(t); go(); } }, 300); }
+  });
+  window.__TAURI__.event.listen('compass-signin', () => { cxWaiting = false; toast('Sign in to Compass in the window that opened.'); });
+  // gentle schedule: once when the app opens, then check every 30 minutes whether a sync is due
+  const due = () => { const day = new Date().getDay(), wk = day === 0 || day === 6, last = cxLog().slice(-1)[0] || ls.get('lyceum:cxlast', 0); return Date.now() - last > (wk ? 24 * 3600e3 : CX_TICK); };
+  setTimeout(function cxAuto() { if (Sync.ready && cx().school && due()) cxSyncNow(false); setTimeout(cxAuto, 30 * 60e3); }, 8000);
+}

@@ -1,0 +1,15 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "The Lyceum app window: listen for Compass data, start a Compass sync, open links in the browser.",
+  "windows": ["main"],
+  "remote": { "urls": ["https://mylyceum.pages.dev/*", "https://schoolify.pages.dev/*"] },
+  "permissions": [
+    "core:event:default",
+    "allow-compass-sync",
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [{ "url": "https://*" }, { "url": "http://*" }, { "url": "mailto:*" }]
+    }
+  ]
+}

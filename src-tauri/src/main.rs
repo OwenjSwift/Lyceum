@@ -1,0 +1,138 @@
+// Lyceum desktop app. The main window shows Lyceum itself. A second, separate window holds Compass:
+// you sign in there once, and when a sync is due Lyceum reads your timetable, learning tasks and results
+// from inside that window (the same read-only calls the Compass website makes), then hands them to the
+// main window. Your Compass password stays inside Compass's own page.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+use tauri::{AppHandle, Emitter, Manager, State, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+
+const APP_URL: &str = "https://mylyceum.pages.dev/";
+const COLLECTOR: &str = include_str!("../compass-collector.js");
+// In the main window: links that would open a new tab open in the normal browser instead.
+const MAIN_JS: &str = r#"
+document.addEventListener('click', function (e) {
+  var a = e.target && e.target.closest && e.target.closest('a[href]');
+  if (!a) return;
+  var url = a.href, ext = a.target === '_blank' || (a.origin && a.origin !== location.origin && /^https?:/.test(url));
+  if (!ext || !window.__TAURI_INTERNALS__) return;
+  e.preventDefault();
+  window.__TAURI_INTERNALS__.invoke('plugin:opener|open_url', { url: url });
+}, true);
+"#;
+
+// A backstop so the app can never hammer Compass, whatever the page asks for:
+// at most 12 syncs in 24 hours and never two within a minute (each sync is about 4 requests).
+const MAX_PER_DAY: usize = 12;
+const MIN_GAP: Duration = Duration::from_secs(60);
+
+#[derive(Default)]
+struct CompassState {
+    pending: AtomicBool,
+    log: Mutex<Vec<Instant>>,
+}
+
+fn valid_school(s: &str) -> bool {
+    !s.is_empty() && s.len() <= 63 && s.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+
+#[tauri::command]
+async fn compass_sync(app: AppHandle, state: State<'_, CompassState>, school: String, show: bool) -> Result<(), String> {
+    if !valid_school(&school) {
+        return Err("That Compass address doesn’t look right.".into());
+    }
+    {
+        let mut log = state.log.lock().unwrap();
+        let day = Duration::from_secs(24 * 3600);
+        log.retain(|t| t.elapsed() < day);
+        if log.len() >= MAX_PER_DAY {
+            return Err("Compass has synced enough today. It’ll sync again tomorrow.".into());
+        }
+        if !show {
+            if let Some(last) = log.last() {
+                if last.elapsed() < MIN_GAP {
+                    return Err("Synced a moment ago.".into());
+                }
+            }
+        }
+        log.push(Instant::now());
+    }
+    state.pending.store(true, Ordering::SeqCst);
+    let url: Url = format!("https://{school}.compass.education/").parse().map_err(|_| "Bad Compass address".to_string())?;
+    if let Some(w) = app.get_webview_window("compass") {
+        w.navigate(url).map_err(|e| e.to_string())?;
+        if show {
+            let _ = w.show();
+            let _ = w.set_focus();
+        }
+    } else {
+        WebviewWindowBuilder::new(&app, "compass", WebviewUrl::External(url))
+            .title("Compass · Lyceum")
+            .inner_size(1040.0, 780.0)
+            .center()
+            .visible(show)
+            .initialization_script(COLLECTOR)
+            .build()
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+// The Compass window asks this on each page load. Only a sync that Lyceum started gets a yes, once.
+#[tauri::command]
+fn compass_should_sync(window: WebviewWindow, state: State<'_, CompassState>) -> bool {
+    window.label() == "compass" && state.pending.swap(false, Ordering::SeqCst)
+}
+
+#[tauri::command]
+fn compass_login(app: AppHandle, window: WebviewWindow) {
+    if window.label() != "compass" {
+        return;
+    }
+    let _ = window.show();
+    let _ = window.set_focus();
+    let _ = app.emit_to("main", "compass-signin", ());
+}
+
+#[tauri::command]
+fn compass_done(app: AppHandle, window: WebviewWindow, payload: serde_json::Value) -> Result<(), String> {
+    if window.label() != "compass" {
+        return Err("Not allowed".into());
+    }
+    app.emit_to("main", "compass-data", payload).map_err(|e| e.to_string())?;
+    let _ = window.hide();
+    if let Some(main) = app.get_webview_window("main") {
+        let _ = main.set_focus();
+    }
+    Ok(())
+}
+
+fn main() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .manage(CompassState::default())
+        .invoke_handler(tauri::generate_handler![compass_sync, compass_should_sync, compass_done, compass_login])
+        .setup(|app| {
+            WebviewWindowBuilder::new(app, "main", WebviewUrl::External(APP_URL.parse().unwrap()))
+                .title("Lyceum")
+                .inner_size(1280.0, 840.0)
+                .min_inner_size(380.0, 560.0)
+                .center()
+                .initialization_script(MAIN_JS)
+                .build()?;
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            // Closing the Compass window just hides it, so you stay signed in.
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() == "compass" {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
+        .run(tauri::generate_context!())
+        .expect("error while running Lyceum");
+}
