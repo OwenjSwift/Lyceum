@@ -1,4 +1,6 @@
-/* Runs inside Lyceum's Compass window only. When Lyceum has asked for a sync, it reads your timetable
+/* Runs inside Lyceum's Compass window only. It sends nothing to Compass until a real signed-in Compass page
+   has loaded (it checks the page's own Compass.organisationUserId, a local variable, never a request), and it
+   never polls, never fills in or submits the sign-in form, and never retries. When Lyceum has asked for a sync, it reads your timetable
    and learning tasks with the same read-only calls the Compass website uses, then hands them to Lyceum.
    It never changes anything on Compass and never sees your password. About 4 requests per sync, and it stops at the first refusal. */
 (function () {
@@ -25,7 +27,6 @@
     var out = { v: 1, school: location.hostname.split('.')[0], at: Date.now(), errors: [] };
     var C = window.Compass || {};
     var uid = C.organisationUserId || null;
-    if (!uid) { try { var pd = await call('mobile.svc/GetPersonalDetails'); uid = pd && pd.data && pd.data.userRoles && pd.data.userRoles[0] && pd.data.userRoles[0].userId; } catch (e) {} }
     if (!uid) throw new Error('not signed in');
     out.name = C.organisationUserFirstAndLastname || '';
     var now = new Date(), from = new Date(now.getTime() - 14 * 864e5), to = new Date(now.getTime() + 70 * 864e5);
