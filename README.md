@@ -62,6 +62,6 @@ npm run tauri dev     # run it
 npm run tauri build   # make an installer
 ```
 
-To publish a new version, change the version in `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, then push a tag like `v1.0.1`. GitHub builds the Mac, Windows and Linux downloads and attaches them to a new release.
+To publish a new version, change the version in `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, then push that commit to the `release` branch. GitHub builds the Mac, Windows and Linux downloads and attaches them to a new release.
 
 <p align="center"><sub>© 2026 Swifty</sub></p>

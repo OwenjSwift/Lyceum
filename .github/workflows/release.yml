@@ -1,11 +1,13 @@
 name: Build Lyceum
 
 # Pull requests and manual runs: build on all three systems to check everything compiles.
-# Tags like v1.0.0: build and publish a GitHub release with the downloads attached.
+# Pushing to the "release" branch (or a v* tag): build and publish a GitHub release for the version in
+# src-tauri/tauri.conf.json, with the downloads attached. The release creates the matching v tag itself.
 on:
   pull_request:
   workflow_dispatch:
   push:
+    branches: [release]
     tags: ['v*']
 
 permissions:
@@ -51,15 +53,15 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          tagName: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
-          releaseName: 'Lyceum ${{ github.ref_name }}'
+          tagName: ${{ (startsWith(github.ref, 'refs/tags/') || github.ref == 'refs/heads/release') && 'v__VERSION__' || '' }}
+          releaseName: 'Lyceum v__VERSION__'
           releaseBody: 'Download the file for your computer below. See the README for how to install it, and how to add Lyceum to your iPhone.'
           releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }}
 
       - name: Keep the builds from this run
-        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        if: ${{ !startsWith(github.ref, 'refs/tags/') && github.ref != 'refs/heads/release' }}
         uses: actions/upload-artifact@v4
         with:
           name: lyceum-${{ matrix.platform }}
