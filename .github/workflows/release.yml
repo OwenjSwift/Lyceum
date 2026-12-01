@@ -72,3 +72,66 @@ jobs:
             src-tauri/target/**/release/bundle/deb/*.deb
             src-tauri/target/**/release/bundle/appimage/*.AppImage
           if-no-files-found: ignore
+
+  # After a release is built: give every download a plain name (Mac, Windows, Linux) and write clear notes.
+  label:
+    needs: build
+    if: ${{ startsWith(github.ref, 'refs/tags/') || github.ref == 'refs/heads/release' }}
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rename downloads and write release notes
+        run: |
+          set -e
+          V=$(jq -r .version src-tauri/tauri.conf.json)
+          TAG="v$V"
+          ID=$(gh api "repos/$REPO/releases/tags/$TAG" --jq .id)
+          assets=$(gh api "repos/$REPO/releases/$ID/assets" --paginate --jq '.[] | "\(.id) \(.name)"')
+          newname() {
+            case "$1" in
+              *universal.dmg) echo "Lyceum-$V-Mac.dmg" ;;
+              *x64-setup.exe) echo "Lyceum-$V-Windows-Setup.exe" ;;
+              *x64_en-US.msi) echo "Lyceum-$V-Windows-Installer.msi" ;;
+              *.AppImage) echo "Lyceum-$V-Linux.AppImage" ;;
+              *amd64.deb) echo "Lyceum-$V-Linux-Ubuntu-Debian.deb" ;;
+              *.rpm) echo "Lyceum-$V-Linux-Fedora.rpm" ;;
+              *.app.tar.gz|*.app.tar.gz.sig) echo "DELETE" ;;
+              *) echo "" ;;
+            esac
+          }
+          echo "$assets" | while read -r aid name; do
+            [ -z "$aid" ] && continue
+            n=$(newname "$name")
+            if [ "$n" = "DELETE" ]; then gh api -X DELETE "repos/$REPO/releases/assets/$aid"; continue; fi
+            [ -z "$n" ] || [ "$n" = "$name" ] && continue
+            old=$(echo "$assets" | awk -v n="$n" '$2==n {print $1}')
+            [ -n "$old" ] && gh api -X DELETE "repos/$REPO/releases/assets/$old" || true
+            gh api -X PATCH "repos/$REPO/releases/assets/$aid" -f name="$n" >/dev/null
+          done
+          cat > notes.md <<NOTES
+          ## Download Lyceum $V
+
+          Pick the one for your computer from **Assets** below:
+
+          | Your computer | Download this |
+          |---|---|
+          | 🍎 **Mac** (any Mac, Apple silicon or Intel) | **Lyceum-$V-Mac.dmg** |
+          | 🪟 **Windows** | **Lyceum-$V-Windows-Setup.exe** |
+          | 🐧 **Linux** (most computers) | **Lyceum-$V-Linux.AppImage** |
+          | 🐧 Linux, Ubuntu or Debian | Lyceum-$V-Linux-Ubuntu-Debian.deb |
+          | 🐧 Linux, Fedora | Lyceum-$V-Linux-Fedora.rpm |
+          | 🪟 Windows, for school-managed computers | Lyceum-$V-Windows-Installer.msi |
+          | 📱 **iPhone and iPad** | No download. Open **https://mylyceum.pages.dev** in Safari, tap Share, then **Add to Home Screen** |
+
+          **First time opening it**
+          - **Mac:** drag Lyceum into Applications, then right-click it and choose **Open**. If it says the app is damaged, run \`xattr -cr /Applications/Lyceum.app\` in Terminal.
+          - **Windows:** if you see "Windows protected your PC", click **More info**, then **Run anyway**.
+          - **Linux AppImage:** right-click it, open Properties, and allow it to run as a program.
+
+          You need an invite code from a friend to make an account. Lyceum is free, always. Made by Swifty.
+          NOTES
+          sed -i 's/^          //' notes.md
+          gh api -X PATCH "repos/$REPO/releases/$ID" -F body=@notes.md -f name="Lyceum $V" >/dev/null
