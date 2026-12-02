@@ -43,8 +43,11 @@ const cxMarked = () => cx().tasks.filter(t => (t.res || []).length);
 const cxSubOf = cls => matchSubject({ title: cls }) || '';
 
 /* ---------- putting it into Lyceum ---------- */
+/* Compass's terms don't allow automated access, so signing in to Compass and syncing it is only on for the owner's
+   own account (the server says so in /api/me). Everyone else uses the Compass calendar link and report uploads. */
+const cxOn = () => !!(typeof ME !== 'undefined' && ME?.compassSync);
 function useCompassTimetable() {
-  const c = cx(); if (c.prefs.timetable !== 'compass' || !c.events.length) return false;
+  const c = cx(); if (!cxOn() || c.prefs.timetable !== 'compass' || !c.events.length) return false;
   EVENTS = { link: 'compass', at: c.at, list: cxEventRows(c.events) }; recolourEvents();
   if (USER) kv.set(stateKey('events'), EVENTS);
   return true;
@@ -167,6 +170,7 @@ after.results = () => { const inp = $('#cxFile'); if (inp) inp.onchange = () => 
 
 /* ---------- Settings section ---------- */
 function compassSyncSection() {
+  if (!cxOn()) return '';
   const c = cx(), bm = typeof COMPASS_BM === 'string' ? 'javascript:' + encodeURIComponent(COMPASS_BM.replace(/__APP__/g, location.origin)) : '#';
   return `<section id="compasssync"><h2>Compass sync</h2><div class="list">
    <div class="li"><span class="avatar">C</span><div class="lt">${c.at ? `Synced ${ago(c.at)}` : 'Not synced yet'}<small>${c.at ? `${c.tasks.length} learning tasks · ${cxEventRows(c.events).length} timetable items · timetable from ${c.prefs.timetable === 'compass' ? 'Compass' : 'your iCal link'}` : 'Brings in your timetable, learning tasks and results.'}</small></div><button class="btn" data-a="cxPair">Review</button></div>

@@ -12,7 +12,7 @@ const cxLog = () => ls.get('lyceum:cxlog', []).filter(t => t > Date.now() - 864e
 const cxCanSync = manual => { const log = cxLog(), last = log[log.length - 1] || 0; return log.length < CX_DAY_MAX && Date.now() - last > (manual ? CX_MANUAL_GAP : CX_GAP); };
 let cxWaiting = false;
 async function cxSyncNow(manual = false, show = false) {
-  if (!DESK) return;
+  if (!DESK || !cxOn()) return;
   const c = cx(); if (!c.school) { if (manual) openCompassConnect(); return; }
   if (!manual && cxPaused()) return;
   if (!cxCanSync(manual)) { if (manual) toast(cxLog().length >= CX_DAY_MAX ? 'Compass has synced enough today. It’ll sync again tomorrow.' : 'Synced a few minutes ago. Try again soon.'); return; }
@@ -70,6 +70,7 @@ function openCompassConnect() {
   setTimeout(() => $('#cxSchool')?.focus(), 60);
 }
 function compassDesktopSection() {
+  if (!cxOn()) return '';
   const c = cx();
   if (!DESK) return `<section id="compasssync"><h2>Compass sync</h2><div class="list"><div class="li"><span class="avatar">C</span><div class="lt">${c.at ? `Synced ${ago(c.at)} from the desktop app` : 'Sync Compass with the desktop app'}<small>${c.at ? 'Your timetable, learning tasks and results come across from the Lyceum app on your laptop.' : 'Download Lyceum for Mac, Windows or Linux, sign in to Compass there once, and your timetable, tasks and results show up here too.'}</small></div>${c.at ? '<button class="btn" data-a="cxPair">Review</button>' : ''}</div></div></section>`;
   return `<section id="compasssync"><h2>Compass sync</h2><div class="list">
@@ -81,7 +82,7 @@ function compassDesktopSection() {
 // What the class pages show from Compass for one subject
 const cxTeacherIdsFor = sid => { const ids = new Set(); for (const c of (S.compass?.classes || [])) if (cxSubOf(c.n) === sid) c.ids.forEach(i => ids.add(i)); return ids; };
 function compassFor(sid) {
-  const c = S.compass; if (!c?.at) return null;
+  const c = S.compass; if (!c?.at || !cxOn()) return null;
   const mine = (c.tasks || []).filter(t => cxSubOf(t.cls) === sid || (t.clsName && cxSubOf(t.clsName) === sid));
   const results = c.prefs?.results === false ? [] : mine.filter(t => (t.res || []).length).map(t => { const m = cxMain(t), pct = cxPercent(cxPctResult(t)); return { id: t.id, name: t.n, date: cxTime(t.due) || cxTime(t.made), label: m ? m.v + (pct != null && !/%/.test(m.v) ? (/^\d+(\.\d+)?$/.test(m.v) && +m.v === pct ? '%' : ' · ' + Math.round(pct) + '%') : '') : 'Marked', pct }; }).sort((a, b) => (b.date || 0) - (a.date || 0));
   const ids = cxTeacherIdsFor(sid), T = c.teachers || {};
@@ -148,5 +149,5 @@ if (DESK) {
   window.__TAURI__.event.listen('compass-progress', ev => { const p = ev.payload || {}; if (!p.step) return; cxProg.steps[p.step] = { state: p.state, n: p.n }; drawSyncProgress(); });
   // gentle schedule: once when the app opens, then check every 30 minutes whether a sync is due
   const due = () => { const day = new Date().getDay(), wk = day === 0 || day === 6, last = cxLog().slice(-1)[0] || ls.get('lyceum:cxlast', 0); return Date.now() - last > (wk ? 24 * 3600e3 : CX_TICK); };
-  setTimeout(function cxAuto() { if (Sync.ready && cx().school && due()) cxSyncNow(false); setTimeout(cxAuto, 30 * 60e3); }, 8000);
+  setTimeout(function cxAuto() { if (Sync.ready && cxOn() && cx().school && due()) cxSyncNow(false); setTimeout(cxAuto, 30 * 60e3); }, 8000);
 }

@@ -62,17 +62,17 @@ function vClass() {
    ${sessionCard(sid, C)}
    <div class="cstats">
     ${stat('Next class', C.next ? whenLabel(C.next.start) : '—', C.next ? esc(C.next.loc || '') : 'Nothing on the timetable')}
-    ${stat('Attendance', att?.pct != null ? att.pct + '%' : '—', att?.pct != null ? (att.total ? `${att.present} of ${att.total} classes` : 'This year') : 'Comes from Compass sync')}
+    ${!cxOn() ? '' : stat('Attendance', att?.pct != null ? att.pct + '%' : '—', att?.pct != null ? (att.total ? `${att.present} of ${att.total} classes` : 'This year') : 'Comes from Compass sync')}
     ${stat('To do', open.length, open.length ? `Next due ${rel(open[0].due).toLowerCase()}` : 'All caught up')}
-    ${stat('Average', avg != null ? avg + '%' : '—', res.length ? `${res.length} marked task${res.length > 1 ? 's' : ''}` : 'Results from Compass')}
+    ${!cxOn() ? '' : stat('Average', avg != null ? avg + '%' : '—', res.length ? `${res.length} marked task${res.length > 1 ? 's' : ''}` : 'Results from Compass')}
    </div>
    <div class="cgrid">
     <section class="card"><div class="card-h"><h2>Tasks</h2><button class="link" data-a="classTask" data-sub="${sid}">Add</button></div>
      ${exams.map(examRow).join('')}${open.map(t => taskRow(t)).join('') || (exams.length ? '' : '<p class="muted csm">No tasks for this class. Nice.</p>')}
      ${done.length ? `<details class="cdone"><summary>Done recently</summary>${done.map(t => taskRow(t)).join('')}</details>` : ''}</section>
-    <section class="card"><div class="card-h"><h2>Results</h2></div>
+    ${!cxOn() ? '' : `<section class="card"><div class="card-h"><h2>Results</h2></div>
      ${res.length ? res.slice(0, 12).map(r => `<div class="cres"><div><b>${esc(r.name)}</b><small>${r.date ? fmtShort(new Date(r.date)) : ''}</small></div><span class="cres-v">${esc(r.label || '')}</span></div>`).join('')
-       : '<p class="muted csm">Marks from Compass show here once Compass sync is on in the desktop app.</p>'}</section>
+       : '<p class="muted csm">No marks yet.</p>'}</section>`}
     <section class="card cwide"><div class="card-h"><h2>Resources</h2><button class="link" data-a="classLink" data-id="${sid}">Add a link</button></div>
      <div class="cres-grid">${boxes.map(b => `<button class="cres-card" data-a="openBox" data-id="${b.id}">${ic('note', 'sm')}<span><b>${esc(b.title || 'Untitled box')}</b><small>${topicsOf(b.id).length} page${topicsOf(b.id).length === 1 ? "" : "s"} of notes</small></span></button>`).join('')}
       ${links.map((l, i) => `<div class="cres-card"><a href="${esc(l.url)}" target="_blank" rel="noopener">${ic('link', 'sm')}<span><b>${esc(l.title || l.url)}</b><small>${esc(hostOf(l.url))}</small></span></a><button class="iconbtn sm" data-a="classUnlink" data-id="${sid}" data-i="${i}" aria-label="Remove link">${ic('x', 'sm')}</button></div>`).join('')}

@@ -36,7 +36,7 @@ const VIEWS = [['home', 'Home', 'home'], ['calendar', 'Calendar', 'cal'], ['task
 function renderShell() {
   $('#side').innerHTML = `<span class="sglide" id="sglide" style="${moveGlide.last || 'opacity:0'}"></span><span class="shover" id="shover"></span><div class="brand"><i>${LOGO}</i>Lyceum<span class="syncdot" id="syncdot" aria-hidden="true"></span></div>
    <button class="btn acc newtask" data-a="addTask">${ic('plus')}New task</button>
-   ${[...VIEWS, ['results', 'Results', 'chart']].map(([v, l, i]) => `<button class="snav ${UI.view === v ? 'on' : ''}" data-a="nav" data-v="${v}">${ic(i)}${l}</button>`).join('')}
+   ${[...VIEWS, ['results', cxOn() ? 'Results' : 'Reports', cxOn() ? 'chart' : 'file']].map(([v, l, i]) => `<button class="snav ${UI.view === v ? 'on' : ''}" data-a="nav" data-v="${v}">${ic(i)}${l}</button>`).join('')}
    <div class="side-label">Subjects</div>
    ${sortedSubjects().map(s => `<button class="side-sub ${UI.view === 'class' && UI.cls === s.id ? 'on' : ''}" data-a="openClass" data-sub="${s.id}" style="${pv(s.id)}"><span class="dot"></span>${esc(s.name)}</button>`).join('') || `<button class="side-sub faint" data-a="nav" data-v="prefs">Add subjects in Settings</button>`}
    <div class="grow"></div>

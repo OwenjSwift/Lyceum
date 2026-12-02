@@ -90,9 +90,9 @@ function rsSpark(list, colour) {
 }
 
 function vResults() {
-  const c = cx(), tab = UI.resTab || 'results';
-  const head = header('Results', c.at ? `Compass · synced ${ago(c.at)}` : 'Compass', `<button class="btn" data-a="cxPair">${ic('spark', 'sm')}Sync settings</button>`);
-  const seg = `<div class="seg res-seg"><button class="${tab === 'results' ? 'on' : ''}" data-a="resTab" data-v="results">Results</button><button class="${tab === 'reports' ? 'on' : ''}" data-a="resTab" data-v="reports">Reports</button></div>`;
+  const c = cx(), on = cxOn(), tab = on ? UI.resTab || 'results' : 'reports';
+  const head = on ? header('Results', c.at ? `Compass · synced ${ago(c.at)}` : 'Compass', `<button class="btn" data-a="cxPair">${ic('spark', 'sm')}Sync settings</button>`) : header('Reports', 'Your school reports, saved in Lyceum');
+  const seg = !on ? '' : `<div class="seg res-seg"><button class="${tab === 'results' ? 'on' : ''}" data-a="resTab" data-v="results">Results</button><button class="${tab === 'reports' ? 'on' : ''}" data-a="resTab" data-v="reports">Reports</button></div>`;
   if (tab === 'reports') {
     const reps = [...c.reports].sort((a, b) => (b.y - a.y) || (b.s - a.s) || b.added - a.added);
     return head + seg + `<input type="file" id="cxFile" accept=".zip,application/zip,application/pdf" multiple hidden>

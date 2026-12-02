@@ -32,7 +32,7 @@ Object.assign(CARD, {
 function vHome() {
   const t = today(), h = new Date().getHours(), g = h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
   const nm = S.settings.name?.trim(), edit = !!UI.homeEdit, H = S.settings.home;
-  const cards = H.filter(c => c.on && CARD[c.k]), hidden = H.filter(c => !c.on && CARD[c.k]);
+  const ok = c => CARD[c.k] && (c.k !== 'results' || cxOn()), cards = H.filter(c => c.on && ok(c)), hidden = H.filter(c => !c.on && ok(c));
   const chrome = c => edit ? `<div class="hc-edit"><button class="hc-drag" aria-label="Drag to move ${HOME_CARDS[c.k][0]}" title="Drag to move">${ic('grip', 'sm')}</button><div class="seg sm">${['small', 'medium', 'large'].map(z => `<button class="${c.size === z ? 'on' : ''}" data-a="hcSz" data-k="${c.k}" data-z="${z}" aria-label="${z}">${z[0].toUpperCase()}</button>`).join('')}</div><button class="iconbtn sm" data-a="hcHide" data-k="${c.k}" aria-label="Hide ${HOME_CARDS[c.k][0]}">${ic('x', 'sm')}</button></div>` : '';
   return header(`${g}${nm ? ', ' + esc(nm) : ''}`, fmtLong(t), `<button class="btn ${edit ? 'acc' : ''}" data-a="homeEdit">${edit ? 'Done' : `${ic('grid', 'sm')}Edit`}</button>`) +
     (edit ? `<p class="hedit-tip muted">Drag cards by ${ic('grip', 'sm')} to move them. S, M and L set the width.</p>` : '') +
