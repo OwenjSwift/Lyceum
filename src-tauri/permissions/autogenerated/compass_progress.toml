@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-compass-progress"
+description = "Enables the compass_progress command without any pre-configured scope."
+commands.allow = ["compass_progress"]
+
+[[permission]]
+identifier = "deny-compass-progress"
+description = "Denies the compass_progress command without any pre-configured scope."
+commands.deny = ["compass_progress"]

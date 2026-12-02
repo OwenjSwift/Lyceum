@@ -1,6 +1,6 @@
 'use strict';
 /* Lyceum core: helpers, dates, palette, icons, local storage, state shape. */
-const APP_VERSION = '2.2.1';
+const APP_VERSION = '2.5.1';
 const VAPID_PUBLIC = 'BFkXYuqnG6JW36CfVzk6llRBccfdLngvPyj6GPFVIAu3TsMOyoW9zcp63lRRoGj4RpEMMR7Bs-rcvpQm7MSgXpA';
 
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -49,6 +49,7 @@ const I = {
   home: '<path d="M3.5 10.5 12 3.5l8.5 7"/><path d="M5.5 9v11h13V9"/><path d="M10 20v-5.5h4V20"/>',
   cal: '<rect x="3.5" y="5" width="17" height="15.5" rx="3.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
   check: '<rect x="3.5" y="3.5" width="17" height="17" rx="5.5"/><path d="m8.5 12.2 2.5 2.5 4.8-5.2"/>',
+  grip: '<circle cx="9" cy="6" r=".9"/><circle cx="15" cy="6" r=".9"/><circle cx="9" cy="12" r=".9"/><circle cx="15" cy="12" r=".9"/><circle cx="9" cy="18" r=".9"/><circle cx="15" cy="18" r=".9"/>',
   note: '<path d="M6.5 3.5h8L19 8v12.5H6.5z"/><path d="M14 3.5V8h5M9.5 12.5h6M9.5 16h4"/>',
   study: '<circle cx="12" cy="13" r="7.5"/><path d="M12 9v4l2.6 2M9.5 2.5h5M18.5 6l1.5-1.5"/>',
   prefs: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/>',
@@ -106,10 +107,10 @@ const kv = (() => {
 const ls = { get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
 
 /* ---------- state ---------- */
-const HOME_CARDS = { today: ['Calendar', 'cal'], tasks: ['Due soon', 'check'], exams: ['Exams and SACs', 'flag'], study: ['Study this week', 'study'], timer: ['Quick timer', 'clock'] };
+const HOME_CARDS = { today: ['Calendar', 'cal'], next: ['Next class', 'clock'], tasks: ['Due soon', 'check'], results: ['Latest results', 'chart'], exams: ['Exams and SACs', 'flag'], notes: ['Recent notes', 'note'], study: ['Study this week', 'study'], timer: ['Quick timer', 'clock'] };
 const DEF_SET = {
   id: 'settings', theme: 'system', accent: '#3d7bfd', name: '', startView: 'home', ical: '', chime: true, tz: '',
-  home: [{ k: 'today', size: 'large', on: true }, { k: 'tasks', size: 'medium', on: true }, { k: 'exams', size: 'medium', on: true }, { k: 'study', size: 'medium', on: true }, { k: 'timer', size: 'small', on: false }],
+  home: [{ k: 'today', size: 'medium', on: true }, { k: 'next', size: 'small', on: true }, { k: 'exams', size: 'small', on: true }, { k: 'tasks', size: 'medium', on: true }, { k: 'results', size: 'medium', on: true }, { k: 'study', size: 'small', on: true }, { k: 'notes', size: 'small', on: true }, { k: 'timer', size: 'small', on: false }],
   reminders: { on: true, time: '16:00', dayBefore: true, onDay: false, planned: true, exams: true },
   onboarded: false,
 };

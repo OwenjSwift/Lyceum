@@ -36,7 +36,7 @@ const VIEWS = [['home', 'Home', 'home'], ['calendar', 'Calendar', 'cal'], ['task
 function renderShell() {
   $('#side').innerHTML = `<span class="sglide" id="sglide" style="${moveGlide.last || 'opacity:0'}"></span><span class="shover" id="shover"></span><div class="brand"><i>${LOGO}</i>Lyceum<span class="syncdot" id="syncdot" aria-hidden="true"></span></div>
    <button class="btn acc newtask" data-a="addTask">${ic('plus')}New task</button>
-   ${[...VIEWS, ['results', 'Results', 'chart']].map(([v, l, i]) => `<button class="snav ${UI.view === v ? 'on' : ''}" data-a="nav" data-v="${v}">${ic(i)}${l}</button>`).join('')}
+   ${[...VIEWS, ['results', cxOn() ? 'Results' : 'Reports', cxOn() ? 'chart' : 'file']].map(([v, l, i]) => `<button class="snav ${UI.view === v ? 'on' : ''}" data-a="nav" data-v="${v}">${ic(i)}${l}</button>`).join('')}
    <div class="side-label">Subjects</div>
    ${sortedSubjects().map(s => `<button class="side-sub ${UI.view === 'class' && UI.cls === s.id ? 'on' : ''}" data-a="openClass" data-sub="${s.id}" style="${pv(s.id)}"><span class="dot"></span>${esc(s.name)}</button>`).join('') || `<button class="side-sub faint" data-a="nav" data-v="prefs">Add subjects in Settings</button>`}
    <div class="grow"></div>
@@ -97,7 +97,7 @@ const examsOn = k => S.exams.filter(e => e.date === k);
 function classRow(c, isToday, nowMs) {
   const now = isToday && nowMs >= c.start && nowMs < c.end;
   const s = new Date(c.start), e = new Date(c.end);
-  return `<div class="cls ${now ? 'now' : ''}" style="${pv(c.sub)}"><div class="t num">${fmtT(hm(s)).replace(/ [ap]m/, '')}<small>${fmtT(hm(e))}</small></div><div class="b tint">${now ? '<span class="nowtag">Now</span>' : ''}<strong>${esc(evName(c))}</strong>${evDetail(c) ? `<span>${esc(evDetail(c))}</span>` : ''}</div></div>`;
+  return `<div class="cls ${now ? 'now' : ''} ${c.sub ? 'tap' : ''}" style="${pv(c.sub)}"${c.sub ? ` data-a="openSession" data-key="${esc(c.key || '')}" role="button" tabindex="0"` : ''}><div class="t num">${fmtT(hm(s)).replace(/ [ap]m/, '')}<small>${fmtT(hm(e))}</small></div><div class="b tint">${now ? '<span class="nowtag">Now</span>' : ''}<strong>${esc(evName(c))}</strong>${evDetail(c) ? `<span>${esc(evDetail(c))}</span>` : ''}</div></div>`;
 }
 function agendaHTML(k, limit = 99) {
   const d = P(k), cls = classesOn(k), ad = allDayOn(k), ts = tasksOn(k), ex = examsOn(k);
@@ -169,23 +169,7 @@ const CARD = {
     return `<div class="card-h"><h2>Timer</h2><button class="link" data-a="nav" data-v="study">Study</button></div><div class="qt"><b class="num" data-timer>${mmss(tNow())}</b><small class="faint">${t.mode === 'free' ? 'Stopwatch' : t.phase === 'focus' ? m[0] : 'Break'} · ${esc(sub(t.sub).name)}</small></div><div class="rv-btns" style="margin-top:10px"><button class="btn acc" data-a="tGo">${ic(t.running ? 'pause' : 'play')}${t.running ? 'Pause' : 'Start'}</button>${size !== 'small' ? `<button class="btn" data-a="tReset">${ic('reset')}Reset</button>` : ''}</div>`;
   },
 };
-function vHome() {
-  const t = today(), h = new Date().getHours(), g = h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
-  const nm = S.settings.name?.trim();
-  const cards = S.settings.home.filter(c => c.on);
-  return header(`${g}${nm ? ', ' + esc(nm) : ''}`, fmtLong(t), `<button class="iconbtn" data-a="homeEdit" aria-label="Edit Home">${ic('grid', 'sm')}</button>`) +
-    (cards.length ? `<div class="hgrid">${cards.map(c => `<section class="card hc ${c.size}" data-card="${c.k}">${CARD[c.k](c.size)}</section>`).join('')}</div>` : `<div class="empty">${ic('grid')}<b>Your Home is empty</b>Choose what shows here.<div style="margin-top:12px"><button class="btn acc" data-a="homeEdit">Edit Home</button></div></div>`);
-}
-function homeSheet() {
-  const H = S.settings.home;
-  openSheet(`<div class="sh-h"><h2>Edit Home</h2><button class="iconbtn" data-a="closeSheet" aria-label="Close">${ic('x', 'sm')}</button></div>
-  <p class="muted" style="margin-top:0">Pick the cards you want, their size and their order.</p>
-  <div class="list">${H.map((c, i) => `<div class="li hc-li ${c.on ? '' : 'off'}"><button class="toggle ${c.on ? 'on' : ''}" data-a="hcTog" data-i="${i}" aria-label="Show ${HOME_CARDS[c.k][0]}"></button><div class="lt">${HOME_CARDS[c.k][0]}</div>
-   <div class="seg sm">${['small', 'medium', 'large'].map(z => `<button class="${c.size === z ? 'on' : ''}" data-a="hcSize" data-i="${i}" data-z="${z}" aria-label="${z}">${z[0].toUpperCase()}</button>`).join('')}</div>
-   <button class="iconbtn sm" data-a="hcMove" data-i="${i}" data-d="-1" aria-label="Move up" ${i === 0 ? 'disabled' : ''}>${ic('chevU', 'sm')}</button><button class="iconbtn sm" data-a="hcMove" data-i="${i}" data-d="1" aria-label="Move down" ${i === H.length - 1 ? 'disabled' : ''}>${ic('chevD', 'sm')}</button></div>`).join('')}</div>
-  <p class="faint" style="font-size:12.5px;margin:10px 4px 0">S, M and L work like widget sizes: on a laptop small is a third of the width, medium is half and large is the full row.</p>
-  <div class="sh-foot"><span class="grow"></span><button class="btn acc" data-a="closeSheet">Done</button></div>`);
-}
+// vHome and homeSheet live in home.js
 
 /* ---------- CALENDAR ---------- */
 let calAnim = '';

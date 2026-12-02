@@ -24,8 +24,26 @@ function classInfo(sid) {
     cx,
   };
 }
+// A teacher's photo from Compass, or a grey placeholder (relief teachers never have a photo, so Lyceum doesn't ask for one)
+const tAvatar = (t, big) => t?.photo ? `<img class="tav ${big ? 'big' : ''}" src="${t.photo}" alt="">` : `<span class="tav ph ${big ? 'big' : ''}" aria-hidden="true">${ic('user', 'sm')}</span>`;
 const whenLabel = ms => { const d = new Date(ms), k = K(d); const r = rel(k); return `${r === 'Today' ? 'Today' : r === 'Tomorrow' ? 'Tomorrow' : fmtShort(d)}, ${fmtT(hm(d))}`; };
 
+function sessionCard(sid, C) {
+  const ev = UI.sess && EVENTS.list.find(e => e.key === UI.sess);
+  if (!ev || ev.sub !== sid) return '';
+  const now = Date.now(), live = now >= ev.start && now < ev.end, past = ev.end <= now;
+  const who = typeof sessionTeacher === 'function' ? sessionTeacher(ev, sid) : null;
+  const t = who?.[0], relief = !!t?.relief;
+  const att = ev.att ? Object.entries(ev.att).find(([k, v]) => /status|attend/i.test(k) && v != null && v !== '' && typeof v !== 'boolean') : null;
+  const s = new Date(ev.start), e = new Date(ev.end);
+  return `<section class="card sess ${live ? 'live' : ''}" style="${pv(sid)}">
+    <div class="sess-top"><div><p class="eyebrow">${live ? 'Happening now' : past ? 'This lesson' : 'Coming up'}</p><h2>${esc(fmtLong(s))}${ev.period ? ` · Period ${esc(String(ev.period))}` : ''}</h2><p class="muted">${fmtT(hm(s))} to ${fmtT(hm(e))}</p></div><button class="iconbtn" data-a="sessClose" aria-label="Show the whole class">${ic('x', 'sm')}</button></div>
+    <div class="sess-grid">
+     <div class="sess-cell"><small>Room</small><b>${esc(ev.loc || C.room || '—')}</b></div>
+     <div class="sess-cell sess-t">${tAvatar(relief ? null : t || (C.cx?.teachers || [])[0])}<div><small>${relief ? 'Relief teacher' : 'Teacher'}</small><b>${esc(relief ? (t.code || 'Relief teacher') : (t?.n || C.teacher || '—'))}</b>${relief && C.teacher ? `<span class="faint">Usually ${esc(C.teacher)}</span>` : ''}</div></div>
+     <div class="sess-cell"><small>Your attendance</small><b>${att ? esc(String(att[1])) : past ? (ev.att?.rollMarked ? 'Roll marked' : 'Not marked yet') : '—'}</b></div>
+    </div></section>`;
+}
 function vClass() {
   const sid = UI.cls, s = S.subjects.find(x => x.id === sid);
   if (!s) { UI.view = 'home'; return vHome(); }
@@ -39,21 +57,22 @@ function vClass() {
   const stat = (label, val, note, act = '') => `<div class="cstat"${act}><small>${label}</small><b>${val}</b>${note ? `<span>${note}</span>` : ''}</div>`;
   return `<div class="class-hero tint" style="${pv(sid)}"><div class="ch-badge">${esc(initials(s.name))}</div>
     <div class="ch-main"><p class="eyebrow">Class</p><h1>${esc(s.name)}</h1>
-    <div class="ch-meta"><button class="ch-chip" data-a="classEdit" data-id="${sid}">${ic('user', 'sm')}${C.teacher ? esc(C.teacher) : '<span class="faint">Add teacher</span>'}</button><button class="ch-chip" data-a="classEdit" data-id="${sid}">${ic('flag', 'sm')}${C.room ? esc(C.room) : '<span class="faint">Add room</span>'}</button>${C.perWeek ? `<span class="ch-chip plain">${ic('clock', 'sm')}${C.perWeek} classes a week</span>` : ''}</div></div>
+    <div class="ch-meta"><button class="ch-chip ch-teach" data-a="classEdit" data-id="${sid}">${(C.cx?.teachers || []).length && !s.teacher ? tAvatar(C.cx.teachers[0]) : ic('user', 'sm')}${C.teacher ? esc(C.teacher) : '<span class="faint">Add teacher</span>'}</button><button class="ch-chip" data-a="classEdit" data-id="${sid}">${ic('flag', 'sm')}${C.room ? esc(C.room) : '<span class="faint">Add room</span>'}</button>${C.perWeek ? `<span class="ch-chip plain">${ic('clock', 'sm')}${C.perWeek} classes a week</span>` : ''}</div></div>
     <button class="iconbtn" data-a="classEdit" data-id="${sid}" aria-label="Edit class">${ic('edit', 'sm')}</button></div>
+   ${sessionCard(sid, C)}
    <div class="cstats">
     ${stat('Next class', C.next ? whenLabel(C.next.start) : '—', C.next ? esc(C.next.loc || '') : 'Nothing on the timetable')}
-    ${stat('Attendance', att?.pct != null ? att.pct + '%' : '—', att?.pct != null ? `${att.present} of ${att.total} classes` : 'Comes from Compass sync')}
+    ${!cxOn() ? '' : stat('Attendance', att?.pct != null ? att.pct + '%' : '—', att?.pct != null ? (att.total ? `${att.present} of ${att.total} classes` : 'This year') : 'Comes from Compass sync')}
     ${stat('To do', open.length, open.length ? `Next due ${rel(open[0].due).toLowerCase()}` : 'All caught up')}
-    ${stat('Average', avg != null ? avg + '%' : '—', res.length ? `${res.length} marked task${res.length > 1 ? 's' : ''}` : 'Results from Compass')}
+    ${!cxOn() ? '' : stat('Average', avg != null ? avg + '%' : '—', res.length ? `${res.length} marked task${res.length > 1 ? 's' : ''}` : 'Results from Compass')}
    </div>
    <div class="cgrid">
     <section class="card"><div class="card-h"><h2>Tasks</h2><button class="link" data-a="classTask" data-sub="${sid}">Add</button></div>
      ${exams.map(examRow).join('')}${open.map(t => taskRow(t)).join('') || (exams.length ? '' : '<p class="muted csm">No tasks for this class. Nice.</p>')}
      ${done.length ? `<details class="cdone"><summary>Done recently</summary>${done.map(t => taskRow(t)).join('')}</details>` : ''}</section>
-    <section class="card"><div class="card-h"><h2>Results</h2></div>
-     ${res.length ? res.slice(0, 8).map(r => `<div class="cres"><div><b>${esc(r.name)}</b><small>${r.date ? fmtShort(new Date(r.date)) : ''}</small></div><span class="cres-v">${esc(r.label || '')}</span></div>`).join('')
-       : '<p class="muted csm">Marks from Compass show here once Compass sync is on in the desktop app.</p>'}</section>
+    ${!cxOn() ? '' : `<section class="card"><div class="card-h"><h2>Results</h2></div>
+     ${res.length ? res.slice(0, 12).map(r => `<div class="cres"><div><b>${esc(r.name)}</b><small>${r.date ? fmtShort(new Date(r.date)) : ''}</small></div><span class="cres-v">${esc(r.label || '')}</span></div>`).join('')
+       : '<p class="muted csm">No marks yet.</p>'}</section>`}
     <section class="card cwide"><div class="card-h"><h2>Resources</h2><button class="link" data-a="classLink" data-id="${sid}">Add a link</button></div>
      <div class="cres-grid">${boxes.map(b => `<button class="cres-card" data-a="openBox" data-id="${b.id}">${ic('note', 'sm')}<span><b>${esc(b.title || 'Untitled box')}</b><small>${topicsOf(b.id).length} page${topicsOf(b.id).length === 1 ? "" : "s"} of notes</small></span></button>`).join('')}
       ${links.map((l, i) => `<div class="cres-card"><a href="${esc(l.url)}" target="_blank" rel="noopener">${ic('link', 'sm')}<span><b>${esc(l.title || l.url)}</b><small>${esc(hostOf(l.url))}</small></span></a><button class="iconbtn sm" data-a="classUnlink" data-id="${sid}" data-i="${i}" aria-label="Remove link">${ic('x', 'sm')}</button></div>`).join('')}
@@ -78,7 +97,10 @@ function classLinkSheet(sid) {
   setTimeout(() => $('#clU')?.focus(), 50);
 }
 Object.assign(A, {
-  openClass: el => vt(UI.view === 'class' ? 'fwd' : 'sec', () => { UI.cls = el.dataset.sub; UI.view = 'class'; navStag = true; saveUI(); render(); window.scrollTo(0, 0); }),
+  openClass: el => vt(UI.view === 'class' ? 'fwd' : 'sec', () => { UI.cls = el.dataset.sub; UI.sess = null; UI.view = 'class'; navStag = true; saveUI(); render(); window.scrollTo(0, 0); }),
+  // tapping a class on the timetable opens its class page, starting with that one lesson
+  openSession: el => { const ev = EVENTS.list.find(e => e.key === el.dataset.key); if (!ev?.sub) return; vt('sec', () => { UI.cls = ev.sub; UI.sess = ev.key; UI.view = 'class'; navStag = true; saveUI(); render(); window.scrollTo(0, 0); }); },
+  sessClose: () => { UI.sess = null; render(); },
   classTask: el => taskSheet(null, null, el.dataset.sub),
   classEdit: el => classSheet(el.dataset.id),
   classSave: el => { const s = S.subjects.find(x => x.id === el.dataset.id); s.teacher = $('#clT').value.trim().slice(0, 60); s.room = $('#clR').value.trim().slice(0, 30); save(); closeSheet(); render(); },

@@ -1,11 +1,14 @@
 name: Build Lyceum
 
 # Pull requests and manual runs: build on all three systems to check everything compiles.
-# Tags like v1.0.0: build and publish a GitHub release with the downloads attached.
+# Pushing to the "release" branch (or a v* tag): build and publish a GitHub release for the version in
+# src-tauri/tauri.conf.json, with the downloads attached. The release creates the matching v tag itself.
 on:
   pull_request:
   workflow_dispatch:
   push:
+    branches: [release]
+    paths-ignore: ['README.md', 'docs/**']
     tags: ['v*']
 
 permissions:
@@ -50,23 +53,93 @@ jobs:
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # signs each build so installed copies of Lyceum can update themselves safely
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
         with:
-          tagName: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
-          releaseName: 'Lyceum ${{ github.ref_name }}'
+          tagName: ${{ (startsWith(github.ref, 'refs/tags/') || github.ref == 'refs/heads/release') && 'v__VERSION__' || '' }}
+          releaseName: 'Lyceum v__VERSION__'
           releaseBody: 'Download the file for your computer below. See the README for how to install it, and how to add Lyceum to your iPhone.'
           releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }}
 
       - name: Keep the builds from this run
-        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        if: ${{ !startsWith(github.ref, 'refs/tags/') && github.ref != 'refs/heads/release' }}
         uses: actions/upload-artifact@v4
         with:
           name: lyceum-${{ matrix.platform }}
           path: |
             src-tauri/target/**/release/bundle/dmg/*.dmg
-            src-tauri/target/**/release/bundle/msi/*.msi
-            src-tauri/target/**/release/bundle/nsis/*.exe
-            src-tauri/target/**/release/bundle/deb/*.deb
+                        src-tauri/target/**/release/bundle/nsis/*.exe
             src-tauri/target/**/release/bundle/appimage/*.AppImage
           if-no-files-found: ignore
+
+  # After a release is built: give every download a plain name (Mac, Windows, Linux) and write clear notes.
+  label:
+    needs: build
+    if: ${{ startsWith(github.ref, 'refs/tags/') || github.ref == 'refs/heads/release' }}
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rename downloads and write release notes
+        run: |
+          set -e
+          V=$(jq -r .version src-tauri/tauri.conf.json)
+          TAG="v$V"
+          ID=$(gh api "repos/$REPO/releases/tags/$TAG" --jq .id)
+          assets=$(gh api "repos/$REPO/releases/$ID/assets" --paginate --jq '.[] | "\(.id) \(.name)"')
+          newname() {
+            case "$1" in
+              # signatures are copied into latest.json already, so the separate .sig files only add clutter
+              *.sig) echo "DELETE" ;;
+              *universal.dmg) echo "Lyceum-$V-Mac.dmg" ;;
+              *x64-setup.exe) echo "Lyceum-$V-Windows.exe" ;;
+              *.AppImage) echo "Lyceum-$V-Linux.AppImage" ;;
+              *.app.tar.gz) echo "zz-auto-update-mac.app.tar.gz" ;;
+              *) echo "" ;;
+            esac
+          }
+          echo "$assets" | while read -r aid name; do
+            [ -z "$aid" ] && continue
+            n=$(newname "$name")
+            if [ "$n" = "DELETE" ]; then gh api -X DELETE "repos/$REPO/releases/assets/$aid"; continue; fi
+            [ -z "$n" ] || [ "$n" = "$name" ] && continue
+            old=$(echo "$assets" | awk -v n="$n" '$2==n {print $1}')
+            [ -n "$old" ] && gh api -X DELETE "repos/$REPO/releases/assets/$old" || true
+            gh api -X PATCH "repos/$REPO/releases/assets/$aid" -f name="$n" >/dev/null
+            echo "s#/$name\"#/$n\"#g" >> renames.sed
+          done
+          # latest.json tells installed copies where the new version is: point it at the renamed files
+          if echo "$assets" | grep -q ' latest.json$' && [ -s renames.sed ]; then
+            gh release download "$TAG" -R "$REPO" -p latest.json -O latest.json --clobber
+            sed -i -f renames.sed latest.json
+            gh release upload "$TAG" latest.json -R "$REPO" --clobber
+            cat latest.json
+          fi
+          cat > notes.md <<NOTES
+          ## Download Lyceum $V
+
+          Pick the one for your computer from **Assets** below:
+
+          | Your computer | Download this |
+          |---|---|
+          | 🍎 **Mac** (any Mac, Apple silicon or Intel) | **Lyceum-$V-Mac.dmg** |
+          | 🪟 **Windows** | **Lyceum-$V-Windows.exe** |
+          | 🐧 **Linux** | **Lyceum-$V-Linux.AppImage** |
+          | 📱 **iPhone and iPad** | No download. Open **https://mylyceum.pages.dev** in Safari, tap Share, then **Add to Home Screen** |
+
+          **First time opening it**
+          - **Mac:** drag Lyceum into Applications, then right-click it and choose **Open**. If it says the app is damaged, run \`xattr -cr /Applications/Lyceum.app\` in Terminal.
+          - **Windows:** if you see "Windows protected your PC", click **More info**, then **Run anyway**.
+          - **Linux AppImage:** right-click it, open Properties, and allow it to run as a program.
+
+          Lyceum updates itself: when a new version comes out, it installs in the background and asks you to restart. \`latest.json\` and \`zz-auto-update-mac.app.tar.gz\` are for that, so you can ignore them (and the Source code files, which GitHub adds to every release).
+
+          You need an invite code from a friend to make an account. Lyceum is free, always. Made by Swifty.
+          NOTES
+          sed -i 's/^          //' notes.md
+          gh api -X PATCH "repos/$REPO/releases/$ID" -F body=@notes.md -f name="Lyceum $V" >/dev/null
