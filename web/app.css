@@ -941,6 +941,10 @@ body{font-size:14.5px;letter-spacing:-.011em}
 .rline .avgline{fill:none;stroke:var(--accent);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
 .rline circle{stroke-width:1.5;paint-order:stroke;cursor:default;transition:r .15s var(--ease)}
 .rline circle:hover{r:7}
+.rline .subline{fill:none;stroke-width:1.6;stroke-linejoin:round;stroke-linecap:round;opacity:.75}
+.rline .stdline{stroke:var(--fg-3);stroke-width:1.2;stroke-dasharray:4 4}
+.rlegend .lg-sub{display:inline-block;width:9px;height:9px;border-radius:50%;border:1.5px solid;margin-right:6px;vertical-align:-1px}
+.rlegend .lg-std{display:inline-block;width:16px;border-top:1.5px dashed var(--fg-3);margin-right:6px;vertical-align:3px}
 .rlegend{display:flex;gap:16px;flex-wrap:wrap;font-size:12.5px;color:var(--fg-3);margin-top:6px}
 .rlegend span{display:inline-flex;align-items:center;gap:6px}
 .lg-avg{width:16px;height:2px;border-radius:2px;background:var(--accent)}
@@ -994,3 +998,17 @@ body{font-size:14.5px;letter-spacing:-.011em}
 .rs-body{padding:0 16px 12px;animation:rise .3s var(--ease)}
 .res-grid{align-items:start}
 .res-grid{grid-template-columns:1fr;gap:10px}
+
+/* learning task levels: a dot per task on a level scale, per subject */
+.rlv{display:flex;flex-direction:column;gap:2px}
+.rlv-r{display:grid;grid-template-columns:minmax(0,130px) 1fr 40px;align-items:center;gap:14px;min-height:32px}
+.rlv-r>b{text-align:right;font-size:14px}
+.rlv-t{position:relative;height:22px;border-radius:11px;background:linear-gradient(var(--line),var(--line)) center/100% 1px no-repeat}
+.rlv-std{position:absolute;left:var(--std);top:-3px;bottom:-3px;border-left:1.5px dashed var(--fg-3);opacity:.7}
+.rlv-d{position:absolute;top:50%;width:10px;height:10px;margin:-5px 0 0 -5px;border-radius:50%;background:var(--c);border:1.5px solid var(--ci);opacity:.45;transition:transform .15s var(--ease)}
+.rlv-d.last{width:14px;height:14px;margin:-7px 0 0 -7px;opacity:1;z-index:1}
+.rlv-d:hover{transform:scale(1.25);opacity:1}
+.rlv-ax{min-height:18px}.rlv-ax .rlv-t{background:none;height:14px}
+.rlv-ax small{position:absolute;transform:translateX(-50%);font:500 11px var(--font);color:var(--fg-3)}
+.rlegend .lg-last,.rlegend .lg-old{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--fg-3);margin-right:6px;vertical-align:-1px}
+.rlegend .lg-old{opacity:.4;width:8px;height:8px}

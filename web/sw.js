@@ -1,6 +1,6 @@
 /* Lyceum service worker: works offline, shows reminder notifications. */
-const VERSION = 'schoolify-v17';
-const SHELL = ['/', '/app.css?v=16', '/js/core.js?v=16', '/js/ical.js?v=16', '/js/sync.js?v=16', '/js/views.js?v=16', '/js/notes.js?v=16', '/js/main.js?v=16', '/js/notion.js?v=16', '/js/classes.js?v=16', '/js/compass.js?v=16', '/js/results.js?v=16', '/js/home.js?v=16', '/js/desktop.js?v=16', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/apple-touch-icon.png', '/icons/icon-32.png'];
+const VERSION = 'schoolify-v18';
+const SHELL = ['/', '/app.css?v=17', '/js/core.js?v=17', '/js/ical.js?v=17', '/js/sync.js?v=17', '/js/views.js?v=17', '/js/notes.js?v=17', '/js/main.js?v=17', '/js/notion.js?v=17', '/js/classes.js?v=17', '/js/compass.js?v=17', '/js/results.js?v=17', '/js/home.js?v=17', '/js/desktop.js?v=17', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/apple-touch-icon.png', '/icons/icon-32.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));

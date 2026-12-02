@@ -15,7 +15,10 @@ function rsData() {
     const name = sid ? sub(sid).name : rsClean(t.cls || t.clsName);
     const m = cxMain(t), pm = cxPctResult(t), pct = cxPercent(pm);
     const colour = sid ? pc(sid) : PASTELS[RS_COLS[parseInt(hsh(name).slice(1), 36) % RS_COLS.length]];
-    out.push({ t, id: t.id, sid, key: sid || 'n:' + name, name, colour, year: rsYear(t), level: rsLevel(t.cls || t.clsName), date: cxTime(t.due) || cxTime(t.made) || 0, main: m, pct: pct == null ? null : Math.max(0, Math.min(100, pct)), label: pm && pm !== m && m && !/^\d/.test(m.v) ? `${m.v} · ${Math.round(pct)}%` : m ? (pct != null && /^\d+(\.\d+)?$/.test(m.v) && /%|percent/i.test(m.item?.n || '') ? m.v + '%' : m.v) : (t.res || []).map(r => r.v).find(v => v.length < 40) || 'Marked' });
+    const items = new Map((t.items || []).map(g => [g.id, g]));
+    const lv = (t.res || []).filter(r => /VictorianCurriculum|Curriculum/i.test(items.get(r.id)?.m || '') && /^\d+(\.\d+)?$/.test(String(r.v).trim())).map(r => +r.v);
+    const kind = /\bexam\b/i.test(t.n) ? 'exam' : /snapshot/i.test(t.n) || (t.items || []).every(g => /checkpoint/i.test(g.m || '')) ? 'snap' : 'task';
+    out.push({ kind, lvl: lv.length ? lv.reduce((a, b) => a + b, 0) / lv.length : null, t, id: t.id, sid, key: sid || 'n:' + name, name, colour, year: rsYear(t), level: rsLevel(t.cls || t.clsName), date: cxTime(t.due) || cxTime(t.made) || 0, main: m, pct: pct == null ? null : Math.max(0, Math.min(100, pct)), label: pm && pm !== m && m && !/^\d/.test(m.v) ? `${m.v} · ${Math.round(pct)}%` : m ? (pct != null && /^\d+(\.\d+)?$/.test(m.v) && /%|percent/i.test(m.item?.n || '') ? m.v + '%' : m.v) : (t.res || []).map(r => r.v).find(v => v.length < 40) || 'Marked' });
   }
   return out.sort((a, b) => a.date - b.date);
 }
@@ -30,8 +33,8 @@ const rsTip = (r) => esc(`${r.name}: ${r.t.n} · ${r.label}${r.pct != null && !/
 // Bar chart: average per subject, best first
 function rsBars(groups) {
   const g = groups.filter(x => x.avg != null).sort((a, b) => b.avg - a.avg);
-  if (!g.length) return '<p class="muted csm">No marks with a number yet.</p>';
-  return `<div class="rbars" role="list">${g.map(x => `<div class="rbar" role="listitem" data-tip="${esc(`${x.name}: ${Math.round(x.avg)}% average from ${x.nNum} mark${x.nNum === 1 ? '' : 's'}`)}"><span class="rbar-n">${esc(x.name)}</span><span class="rbar-t"><i style="width:${Math.max(2, x.avg)}%;background:${x.colour}"></i></span><b class="num">${Math.round(x.avg)}%</b></div>`).join('')}</div>`;
+  if (!g.length) return '<p class="muted csm">No exam results yet.</p>';
+  return `<div class="rbars" role="list">${g.map(x => `<div class="rbar" role="listitem" data-tip="${esc(x.nNum === 1 ? `${x.name}: ${Math.round(x.avg)}% in ${x.last}` : `${x.name}: ${Math.round(x.avg)}% average over ${x.nNum} exams`)}"><span class="rbar-n">${esc(x.name)}</span><span class="rbar-t"><i style="width:${Math.max(2, x.avg)}%;background:${x.colour}"></i></span><b class="num">${Math.round(x.avg)}%</b></div>`).join('')}</div>`;
 }
 
 // Line chart: each result as a dot in its subject's colour, plus the running average
@@ -53,6 +56,27 @@ function rsLine(rows, year) {
     ${pts.map(r => `<circle cx="${x(r.date).toFixed(1)}" cy="${y(r.pct).toFixed(1)}" r="5" style="fill:${r.colour};stroke:${rsInk(r.colour)}" data-tip="${rsTip(r)}"/>`).join('')}
   </svg>
   <div class="rlegend"><span><i class="lg-avg"></i>Average so far</span><span><i class="lg-dot"></i>Each mark, coloured by subject</span></div>`;
+}
+
+// Learning tasks: the curriculum level each task was marked at (e.g. 10, 10.5, 11). One row per subject,
+// a dot per task on a level scale (latest one solid), with the year's standard marked.
+function rsLevelRows(rows) {
+  const subs = new Map();
+  for (const r of rows) if (r.kind === 'task' && r.lvl != null) { if (!subs.has(r.key)) subs.set(r.key, { key: r.key, name: r.name, colour: r.colour, list: [] }); subs.get(r.key).list.push(r); }
+  return [...subs.values()].map(g => { g.list.sort((a, b) => a.date - b.date); g.last = g.list[g.list.length - 1]; g.avg = g.list.reduce((a, r) => a + r.lvl, 0) / g.list.length; return g; });
+}
+const rsLv = v => (Math.round(v * 10) / 10).toString();
+function rsLevels(rows, std) {
+  const G = rsLevelRows(rows).sort((a, b) => b.last.lvl - a.last.lvl || b.avg - a.avg);
+  if (!G.length) return '<p class="muted csm">No learning task levels yet.</p>';
+  const vals = G.flatMap(g => g.list.map(r => r.lvl)).concat(std ? [std] : []);
+  const lo = Math.floor(Math.min(...vals) - 0.5), hi = Math.ceil(Math.max(...vals) + 0.5), X = v => (v - lo) / (hi - lo) * 100;
+  const ticks = []; for (let v = lo; v <= hi; v += 1) ticks.push(v);
+  return `<div class="rlv" style="--std:${std ? X(std) : -10}%">
+    ${G.map(g => `<div class="rlv-r"><span class="rbar-n">${esc(g.name)}</span><span class="rlv-t">${std ? '<i class="rlv-std"></i>' : ''}${g.list.map(r => `<i class="rlv-d ${r === g.last ? 'last' : ''}" style="left:${X(r.lvl)}%;--c:${g.colour};--ci:${rsInk(g.colour)}" data-tip="${esc(`${g.name}: ${r.t.n} · Level ${rsLv(r.lvl)}${r.main && !/^\d/.test(r.main.v) ? ' · ' + r.main.v : ''}${r.date ? ' · ' + fmtD(new Date(r.date)) : ''}`)}"></i>`).join('')}</span><b class="num">${rsLv(g.last.lvl)}</b></div>`).join('')}
+    <div class="rlv-r rlv-ax"><span></span><span class="rlv-t">${ticks.map(v => `<small style="left:${X(v)}%">${v}</small>`).join('')}</span><b></b></div>
+  </div>
+  <div class="rlegend"><span><i class="lg-last"></i>Latest task</span><span><i class="lg-old"></i>Earlier tasks</span>${std ? `<span><i class="lg-std"></i>Level ${std}, the Year ${std} standard</span>` : ''}</div>`;
 }
 
 // A small line for one subject's marks
@@ -89,6 +113,10 @@ function vResults() {
   const groups = new Map();
   for (const r of rows) { if (!groups.has(r.key)) groups.set(r.key, { key: r.key, sid: r.sid, name: r.name, colour: r.colour, list: [] }); groups.get(r.key).list.push(r); }
   const G = [...groups.values()].map(g => ({ ...g, avg: rsAvg(g.list), nNum: g.list.filter(r => r.pct != null).length }));
+  const EG = [...G.map(g => { const ex = g.list.filter(r => r.kind === 'exam' && r.pct != null); return { ...g, avg: rsAvg(ex), nNum: ex.length, last: ex.length ? ex[ex.length - 1].t.n : '' }; })];
+  const exRows = rows.filter(r => r.kind === 'exam' && r.pct != null), exAvg = rsAvg(exRows), exN = exRows.length;
+  const bestE = EG.filter(g => g.avg != null).sort((a, b) => b.avg - a.avg)[0];
+  const LV = rsLevelRows(rows), lvAvg = LV.length ? LV.reduce((a, g) => a + g.last.lvl, 0) / LV.length : null;
   const avg = rsAvg(rows), numbered = rows.filter(r => r.pct != null);
   const best = G.filter(g => g.avg != null).sort((a, b) => b.avg - a.avg)[0];
   const latest = [...rows].sort((a, b) => b.date - a.date)[0];
@@ -111,13 +139,13 @@ function vResults() {
 
   return head + `<div class="rs-top">${seg}${chips}</div>
    <div class="cstats rs-stats">
-    ${stat('Average', avg != null ? Math.round(avg) + '%' : '—', numbered.length ? `from ${numbered.length} mark${numbered.length === 1 ? '' : 's'} with a number` : 'No numbered marks')}
+    ${stat('Exam average', exAvg != null ? Math.round(exAvg) + '%' : '—', exN ? `from ${exN} exam${exN === 1 ? '' : 's'}` : 'No exams yet')}
     ${stat('Marked tasks', rows.length, `${G.length} subject${G.length === 1 ? '' : 's'}`)}
-    ${stat('Strongest subject', best ? esc(best.name) : '—', best ? `${Math.round(best.avg)}% average` : '')}
-    ${stat(trend != null ? 'Lately' : 'Latest mark', trend != null ? (trend > 0 ? '+' : '') + trend + '%' : latest ? esc(latest.label) : '—', trend != null ? `${trend >= 0 ? 'up' : 'down'} on earlier in the year` : latest ? esc(latest.t.n) : '')}
+    ${stat('Strongest subject', bestE ? esc(bestE.name) : best ? esc(best.name) : '—', bestE ? `${Math.round(bestE.avg)}% in exams` : best ? `${Math.round(best.avg)}% average` : '')}
+    ${LV.length ? stat('Learning tasks', 'Level ' + rsLv(lvAvg), `latest average${yr?.level ? `, standard ${yr.level}` : ''}`) : stat(trend != null ? 'Lately' : 'Latest mark', trend != null ? (trend > 0 ? '+' : '') + trend + '%' : latest ? esc(latest.label) : '—', trend != null ? `${trend >= 0 ? 'up' : 'down'} on earlier in the year` : latest ? esc(latest.t.n) : '')}
    </div>
-   <div class="rs-charts"><section class="card"><div class="card-h"><h2>Average by subject</h2></div>${rsBars(G)}</section>
-    <section class="card"><div class="card-h"><h2>Over the year</h2></div>${rsLine(rows, yr ? ylabel(yr) : 'all years')}</section></div>
+   <div class="rs-charts"><section class="card"><div class="card-h"><h2>Exam results</h2></div>${rsBars(EG)}</section>
+    <section class="card"><div class="card-h"><h2>Learning tasks</h2><span class="faint csm">Curriculum level</span></div>${rsLevels(rows, yr?.level || null)}</section></div>
    <div class="res-grid">${cards}</div>`;
 }
 
