@@ -1,10 +1,8 @@
 /* Lyceum desktop app bridge. In the downloaded app (Mac, Windows, Linux) the app opens Compass in its own
    window, you sign in there once, and the app reads your timetable, learning tasks and results (read only).
    Lyceum never types or stores your Compass password and never signs in for you, so it can't trigger
-   Compass's lock for wrong or repeated sign-ins. Syncing is gentle on top of that: when the app opens
-   (if it's been 4 hours), then every 6 hours on school days and once a day on weekends, never more than
-   4 times a day (about 8 to 12 requests each, never more than 40). If Compass ever refuses or says the account is locked,
-   automatic syncing stops for 24 hours. */
+   Compass's lock for wrong or repeated sign-ins. Syncing only happens when you press Sync now:
+   one Compass window, about 8 to 12 read-only requests (never more than 40), at most 4 times a day. */
 const DESK = !!window.__TAURI__?.core;
 const CX_GAP = 4 * 3600e3, CX_TICK = 6 * 3600e3, CX_DAY_MAX = 4, CX_MANUAL_GAP = 15 * 60e3;
 const cxPaused = () => ls.get('lyceum:cxpause', 0) > Date.now();
@@ -77,7 +75,7 @@ function compassDesktopSection() {
    <div class="li"><span class="avatar">C</span><div class="lt">${c.school ? `${esc(c.school)}.compass.education` : 'Not connected'}<small>${c.at ? `Synced ${ago(c.at)} · ${c.tasks.length} learning tasks` : c.school ? 'Waiting for the first sync' : 'Brings in your timetable, learning tasks and results.'}</small></div>${c.school ? `<button class="btn" data-a="cxSyncNow">Sync now</button>` : `<button class="btn acc" data-a="cxConnect">Connect</button>`}</div>
    ${c.school ? `<div class="li"><div class="lt">What Lyceum uses<small>Timetable, learning tasks and results</small></div><button class="btn" data-a="cxPair">Review</button></div>
    <div class="li"><div class="lt">Sign in again or change school</div><button class="btn" data-a="cxConnect">Open Compass</button></div>` : ''}
-  </div><p class="faint sec-note" style="margin-top:8px">Lyceum never signs in for you or keeps your Compass password. It reads Compass at most 4 times a day, and stops for a day if Compass ever says no.</p></section>`;
+  </div><p class="faint sec-note" style="margin-top:8px">Lyceum never signs in for you or keeps your Compass password. It only reads Compass when you press Sync now, and never on its own.</p></section>`;
 }
 // What the class pages show from Compass for one subject
 const cxTeacherIdsFor = sid => { const ids = new Set(); for (const c of (S.compass?.classes || [])) if (cxSubOf(c.n) === sid) c.ids.forEach(i => ids.add(i)); return ids; };
@@ -147,7 +145,5 @@ if (DESK) {
   });
   A.appRestart = () => { save(); setTimeout(() => window.__TAURI__.core.invoke('restart_app').catch(() => toast('Close and reopen Lyceum to finish updating.')), 600); };
   window.__TAURI__.event.listen('compass-progress', ev => { const p = ev.payload || {}; if (!p.step) return; cxProg.steps[p.step] = { state: p.state, n: p.n }; drawSyncProgress(); });
-  // gentle schedule: once when the app opens, then check every 30 minutes whether a sync is due
-  const due = () => { const day = new Date().getDay(), wk = day === 0 || day === 6, last = cxLog().slice(-1)[0] || ls.get('lyceum:cxlast', 0); return Date.now() - last > (wk ? 24 * 3600e3 : CX_TICK); };
-  setTimeout(function cxAuto() { if (Sync.ready && cxOn() && cx().school && due()) cxSyncNow(false); setTimeout(cxAuto, 30 * 60e3); }, 8000);
+  // No automatic syncing: Compass is only read when you press Sync now (one Compass window, one sign-in at most).
 }
