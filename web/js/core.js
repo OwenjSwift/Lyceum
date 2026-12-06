@@ -1,6 +1,6 @@
 'use strict';
 /* Lyceum core: helpers, dates, palette, icons, local storage, state shape. */
-const APP_VERSION = '2.6.0';
+const APP_VERSION = '3.0.0';
 const VAPID_PUBLIC = 'BFkXYuqnG6JW36CfVzk6llRBccfdLngvPyj6GPFVIAu3TsMOyoW9zcp63lRRoGj4RpEMMR7Bs-rcvpQm7MSgXpA';
 
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -54,6 +54,8 @@ const I = {
   study: '<circle cx="12" cy="13" r="7.5"/><path d="M12 9v4l2.6 2M9.5 2.5h5M18.5 6l1.5-1.5"/>',
   prefs: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
+  minus: '<path d="M5 12h14"/>',
+  search: '<circle cx="11" cy="11" r="6"/><path d="M15.5 15.5 20 20"/>',
   chevL: '<path d="m14.5 5.5-6.5 6.5 6.5 6.5"/>', chevR: '<path d="m9.5 5.5 6.5 6.5-6.5 6.5"/>',
   chevU: '<path d="m5.5 14.5 6.5-6.5 6.5 6.5"/>', chevD: '<path d="m5.5 9.5 6.5 6.5 6.5-6.5"/>',
   x: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
@@ -113,6 +115,7 @@ const DEF_SET = {
   home: [{ k: 'today', size: 'medium', on: true }, { k: 'next', size: 'small', on: true }, { k: 'exams', size: 'small', on: true }, { k: 'tasks', size: 'medium', on: true }, { k: 'results', size: 'medium', on: true }, { k: 'study', size: 'small', on: true }, { k: 'notes', size: 'small', on: true }, { k: 'timer', size: 'small', on: false }],
   reminders: { on: true, time: '16:00', dayBefore: true, onDay: false, planned: true, exams: true },
   onboarded: false,
+  look: { nav: 'side', home: 'panel', cal: 'grid', font: 'grotesk', surface: 'panels', motion: 'full' },
 };
 const emptyState = () => ({ settings: clone(DEF_SET), subjects: [], tasks: [], exams: [], pages: [], sessions: [], decks: [], cardstate: { id: 'cardstate', map: {} } });
 const COLL = { subject: 'subjects', task: 'tasks', exam: 'exams', page: 'pages', session: 'sessions', deck: 'decks' };
@@ -120,6 +123,7 @@ let S = emptyState();
 function normaliseSettings(st) {
   const o = Object.assign(clone(DEF_SET), st || {});
   o.reminders = Object.assign({}, DEF_SET.reminders, (st && st.reminders) || {});
+  o.look = Object.assign({}, DEF_SET.look, (st && st.look) || {});
   if (!Array.isArray(o.home)) o.home = clone(DEF_SET.home);
   for (const c of DEF_SET.home) if (!o.home.find(x => x.k === c.k)) o.home.push(clone(c));
   o.home = o.home.filter(x => HOME_CARDS[x.k]);
