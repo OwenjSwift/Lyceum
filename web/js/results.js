@@ -93,13 +93,7 @@ function vResults() {
   const c = cx(), on = cxOn(), tab = on ? UI.resTab || 'results' : 'reports';
   const head = on ? header('Results', c.at ? `Compass · synced ${ago(c.at)}` : 'Compass', `${DESK ? `<button class="btn acc" data-a="cxSyncNow">${ic('sync', 'sm')}Sync now</button>` : ''}<button class="btn" data-a="cxPair">${ic('spark', 'sm')}Sync settings</button>`) : header('Reports', 'Your school reports, saved in Lyceum');
   const seg = !on ? '' : `<div class="seg res-seg"><button class="${tab === 'results' ? 'on' : ''}" data-a="resTab" data-v="results">Results</button><button class="${tab === 'reports' ? 'on' : ''}" data-a="resTab" data-v="reports">Reports</button></div>`;
-  if (tab === 'reports') {
-    const reps = [...c.reports].sort((a, b) => (b.y - a.y) || (b.s - a.s) || b.added - a.added);
-    return head + seg + `<input type="file" id="cxFile" accept=".zip,application/zip,application/pdf" multiple hidden>
-     ${reps.length ? `<div class="list rep-list">${reps.map(r => `<a class="li rep" href="${fileUrl(r.path)}" target="_blank" rel="noopener"><span class="rep-ic">${ic('file', 'sm')}</span><div class="lt">${esc(r.title)}<small>${esc(r.name)} · ${fmtBytes(r.size)}</small></div>${ic('chevR', 'sm')}</a>`).join('')}</div>
-       <button class="btn" style="margin-top:12px" data-a="cxReportPick">${ic('plus', 'sm')}Add reports</button>`
-      : `<div class="empty">${ic('file')}<b>No reports yet</b>In Compass, open Reports and choose “Download All Semester Reports”. Then add the ZIP here.<div style="margin-top:12px"><button class="btn acc" data-a="cxReportPick">Add the ZIP</button></div></div>`}`;
-  }
+  if (tab === 'reports') return vReports(c, head, seg);
   const all = c.prefs.results === false ? [] : rsData();
   if (!all.length) return head + seg + `<div class="empty">${ic('chart')}<b>${c.at ? 'No marked tasks yet' : 'Connect Compass'}</b>${c.at ? 'Marked learning tasks show here after your next sync.' : 'Your marks, comments and reports, all in one place.'}<div style="margin-top:12px"><button class="btn acc" data-a="cxPair">${c.at ? 'Sync settings' : 'Set up Compass sync'}</button></div></div>`;
 

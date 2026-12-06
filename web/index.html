@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Lyceum</title>
 <meta name="description" content="Your timetable, homework, notes and study in one place.">
-<meta name="theme-color" content="#f4f4f7">
+<meta name="theme-color" content="#f2f1f6">
 <meta name="color-scheme" content="light dark">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -14,9 +14,13 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="32x32" href="/icons/icon-32.png">
 <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
-<link rel="stylesheet" href="/app.css?v=19">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400..800&family=Newsreader:opsz,wght@6..72,400..700&display=swap">
+<link rel="stylesheet" href="/app.css?v=24">
 </head>
 <body>
+<header class="topbar" id="topbar"></header>
 <div class="app">
   <aside class="side" id="side"></aside>
   <main id="main"></main>
@@ -25,17 +29,21 @@
 <div id="island" class="island" hidden></div>
 <div id="toast" class="toast glass" role="status" aria-live="polite"></div>
 <noscript><p style="padding:24px;font-family:system-ui">Lyceum needs JavaScript turned on.</p></noscript>
-<script src="/js/core.js?v=19"></script>
-<script src="/js/ical.js?v=19"></script>
-<script src="/js/sync.js?v=19"></script>
-<script src="/js/views.js?v=19"></script>
-<script src="/js/notes.js?v=19"></script>
-<script src="/js/main.js?v=19"></script>
-<script src="/js/notion.js?v=19"></script>
-<script src="/js/classes.js?v=19"></script>
-<script src="/js/compass.js?v=19"></script>
-<script src="/js/results.js?v=19"></script>
-<script src="/js/home.js?v=19"></script>
-<script src="/js/desktop.js?v=19"></script>
+<script src="/js/core.js?v=24"></script>
+<script src="/js/ical.js?v=24"></script>
+<script src="/js/sync.js?v=24"></script>
+<script src="/js/views.js?v=24"></script>
+<script src="/js/notes.js?v=24"></script>
+<script src="/js/main.js?v=24"></script>
+<script src="/js/notion.js?v=24"></script>
+<script src="/js/classes.js?v=24"></script>
+<script src="/js/compass.js?v=24"></script>
+<script src="/js/results.js?v=24"></script>
+<script src="/js/reportparse.js?v=24"></script>
+<script src="/js/reports.js?v=24"></script>
+<script src="/js/home.js?v=24"></script>
+<script src="/js/admin.js?v=24"></script>
+<script src="/js/look.js?v=24"></script>
+<script src="/js/desktop.js?v=24"></script>
 </body>
 </html>

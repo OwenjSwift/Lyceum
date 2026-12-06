@@ -1,6 +1,6 @@
 /* Lyceum service worker: works offline, shows reminder notifications. */
-const VERSION = 'schoolify-v20';
-const SHELL = ['/', '/app.css?v=19', '/js/core.js?v=19', '/js/ical.js?v=19', '/js/sync.js?v=19', '/js/views.js?v=19', '/js/notes.js?v=19', '/js/main.js?v=19', '/js/notion.js?v=19', '/js/classes.js?v=19', '/js/compass.js?v=19', '/js/results.js?v=19', '/js/home.js?v=19', '/js/desktop.js?v=19', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/apple-touch-icon.png', '/icons/icon-32.png'];
+const VERSION = 'schoolify-v25';
+const SHELL = ['/', '/app.css?v=24', '/js/core.js?v=24', '/js/ical.js?v=24', '/js/sync.js?v=24', '/js/views.js?v=24', '/js/notes.js?v=24', '/js/main.js?v=24', '/js/notion.js?v=24', '/js/classes.js?v=24', '/js/compass.js?v=24', '/js/results.js?v=24', '/js/reportparse.js?v=24', '/js/reports.js?v=24', '/js/home.js?v=24', '/js/admin.js?v=24', '/js/look.js?v=24', '/js/desktop.js?v=24', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/apple-touch-icon.png', '/icons/icon-32.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -12,7 +12,7 @@ self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  if (url.origin !== location.origin || url.pathname.startsWith('/api/') || url.pathname.startsWith('/mcp/')) return; // the server's API always goes to the network
+  if (url.origin !== location.origin || url.pathname.startsWith('/api/') || url.pathname === '/version.txt' || url.pathname.startsWith('/mcp/')) return; // the server's API always goes to the network
   if (req.mode === 'navigate') {
     // Fresh page when online, cached page when offline
     // (/index.html redirects to / on the host, so the page is stored under / and any redirect flag is stripped)
