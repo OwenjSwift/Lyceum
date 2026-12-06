@@ -298,7 +298,7 @@ async function notion(req, env, url, sub, uid) {
 const SUPPORTED = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 class Store {
   constructor(env, uid) { this.env = env; this.uid = uid; }
-  async all(kind) { const { results } = await this.env.DB.prepare('SELECT data FROM items WHERE uid=? AND kind=? AND deleted=0 LIMIT 5000').bind(this.uid, kind).all(); return results.map(r => JSON.parse(r.data)); }
+  async all(kind) { const { results } = await this.env.DB.prepare('SELECT data FROM items WHERE uid=? AND kind=? AND deleted=0 LIMIT 5000').bind(this.uid, kind).all(); return results.map(r => JSON.parse(r.data)).filter(x => kind !== 'task' || (x.source !== 'compass' && !String(x.id || '').startsWith('cx'))); }
   async one(id) { const r = await this.env.DB.prepare('SELECT data FROM items WHERE uid=? AND id=? AND deleted=0').bind(this.uid, id).first(); return r ? JSON.parse(r.data) : null; }
   async put(kind, obj) { await upsertItems(this.env, this.uid, [{ id: obj.id, kind, data: obj, deleted: false }]); }
   async settings() { return (await this.one('settings')) ?? {}; }
@@ -347,6 +347,8 @@ async function mcp(req, env, token) {
 }
 
 /* ---------- router ---------- */
+// Compass terms: only the owner's account may store data from signing in to Compass; friends keep the calendar link only.
+const CX_OWNER_ONLY = ['tasks', 'events', 'att', 'attendance', 'teachers', 'classes', 'groups', 'shape', 'cats', 'school', 'name', 'lastErr', 'noPhotos'];
 async function api(req, env, url) {
   const path = url.pathname.replace(/^\/api\/?/, '');
   const m = req.method;
@@ -357,7 +359,7 @@ async function api(req, env, url) {
     const any = await env.DB.prepare('SELECT 1 FROM users LIMIT 1').first();
     const s = any ? await currentSession(env, req) : null;
     const u = s ? await userById(env, s.uid) : null;
-    return json({ setup: !!any, signedIn: !!u, ...(u ? { uid: u.id, username: u.username, name: u.name || '', admin: !!u.admin } : {}) }, 200, s?.refresh ? { 'set-cookie': sessionCookie(s.token) } : {});
+    return json({ setup: !!any, signedIn: !!u, ...(u ? { uid: u.id, username: u.username, name: u.name || '', admin: !!u.admin, compassSync: !!u.admin } : {}) }, 200, s?.refresh ? { 'set-cookie': sessionCookie(s.token) } : {});
   }
   if ((path === 'setup' || path === 'signup') && m === 'POST') {
     if (await tooManyTries(env, ip)) return err('Too many tries. Wait 15 minutes and try again.', 429);
@@ -422,6 +424,7 @@ async function api(req, env, url) {
     const b = await req.json().catch(() => null);
     if (!b || !Array.isArray(b.items)) return err('Bad request');
     if (b.items.length > 500) return err('Too many at once');
+    if (!(await userById(env, uid))?.admin) { for (const r of b.items) if (r?.kind === 'compass' && r.data && typeof r.data === 'object') for (const k of CX_OWNER_ONLY) delete r.data[k]; }
     await upsertItems(env, uid, b.items);
     return json({ ok: true });
   }
