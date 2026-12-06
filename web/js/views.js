@@ -52,7 +52,7 @@ function render() {
   document.body.classList.toggle('focus', UI.view === 'notes' && !!UI.focus && UI.notesSel?.type === 'page' && !!pageById(UI.notesSel.id));
   renderShell();
   const m = $('#main');
-  const fn = { home: vHome, calendar: vCal, tasks: vTasks, notes: vNotes, study: vStudy, prefs: vPrefs, class: vClass, results: vResults }[UI.view] || vHome;
+  const fn = { home: vHome, calendar: vCal, tasks: vTasks, notes: vNotes, study: vStudy, prefs: vPrefs, class: vClass, results: vResults, admin: vAdmin }[UI.view] || vHome;
   m.innerHTML = `<div class="view${navAnim ? ' enter ' + navAnim : ''}${navStag ? ' stag' : ''}">${fn()}</div>`; navAnim = null; navStag = false;
   after[UI.view]?.();
   updIsland();
@@ -383,7 +383,7 @@ function generalHTML() {
    <div class="li"><div class="lt">Username<small>${esc(ME?.username ? '@' + ME.username : ls.get('schoolify:username', '') ? '@' + ls.get('schoolify:username', '') : 'Used to sign in')}</small></div></div>
    <div class="li"><div class="lt">Password</div><button class="btn" data-a="changePw">Change</button></div>
    <div class="li"><div class="lt">Sign out of this device</div><button class="btn danger" data-a="signOut">${ic('out')}Sign out</button></div></div></section>
-  ${ME?.admin ? `<section><h2>Friends</h2><div class="list"><div class="li"><span class="avatar">${ic('user', 'sm')}</span><div class="lt">Invite friends<small>Friends make their own free account with your invite code. They can’t see your things and you can’t see theirs.</small></div><button class="btn" data-a="inviteSheet">Invite</button></div></div></section>` : ''}
+  ${ME?.admin ? `<section><h2>Friends</h2><div class="list"><div class="li"><span class="avatar">${ic('user', 'sm')}</span><div class="lt">Invite friends<small>Friends make their own free account with your invite code. They can’t see your things and you can’t see theirs.</small></div><button class="btn" data-a="inviteSheet">Invite</button></div><div class="li"><span class="avatar">${ic('chart', 'sm')}</span><div class="lt">Admin<small>Everyone’s accounts, devices and how much Lyceum is being used. Only you can see it.</small></div><button class="btn" data-a="nav" data-v="admin">Open</button></div></div></section>` : ''}
   ${isStandalone() ? '' : `<section><h2>Install</h2><div class="list"><div class="li"><span class="avatar acc">${ic('phone', 'sm')}</span><div class="lt">Add Lyceum to your ${isIOS() ? 'Home Screen' : /Mac/.test(navigator.userAgent) ? 'Dock' : 'device'}<small>${isIOS() ? 'In Safari, tap the Share button, then Add to Home Screen.' : /Mac/.test(navigator.userAgent) ? 'In Safari, choose File, then Add to Dock. In Chrome, use the install icon in the address bar.' : 'Use your browser’s Install option.'} It then opens like an app and can send reminders.</small></div></div></div></section>`}
   <section><h2>Home</h2><div class="list"><div class="li"><label class="lt" for="nm">Your name</label><input id="nm" class="subname" style="text-align:right;max-width:180px" value="${esc(st.name)}" placeholder="Optional"></div>
    <div class="li" style="flex-wrap:wrap"><div class="lt">Open the app on</div><div class="seg">${[['home', 'Home'], ['calendar', 'Calendar'], ['tasks', 'Tasks']].map(([v, l]) => `<button class="${st.startView === v ? 'on' : ''}" data-a="setStart" data-v="${v}">${l}</button>`).join('')}</div></div></div></section>

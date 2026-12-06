@@ -14,6 +14,7 @@ const NIC = {
   search: '<svg class="ic" data-i="search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="M15.5 15.5 20 20"/></svg>',
   panel: '<svg class="ic pnl" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="3"/><path d="M9.5 5v14"/></svg>',
   book: '<svg class="ic" data-i="book" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6.5C10.3 5.2 7.9 4.5 4.5 4.5v13c3.4 0 5.8.7 7.5 2 1.7-1.3 4.1-2 7.5-2v-13c-3.4 0-5.8.7-7.5 2z"/><path d="M12 6.5v13"/></svg>',
+  gauge: '<svg class="ic" data-i="admin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 17a8 8 0 1 1 15 0"/><path class="ndl" d="M12 15.5 15.5 10"/><circle cx="12" cy="15.5" r="1.4" fill="currentColor" stroke="none"/></svg>',
   chev: '<svg class="ic cv" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg>',
   tick: '<svg class="ic tk" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5.5 12.5 4 4 9-9.5"/></svg>',
   due: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="m8.6 12.2 2.4 2.4 4.6-4.9"/></svg>',
@@ -31,7 +32,7 @@ function applyLook() {
 }
 
 /* ---------- shell ---------- */
-const navList = () => [...VIEWS, ['results', cxOn() ? 'Results' : 'Reports', cxOn() ? 'chart' : 'file']];
+const navList = () => [...VIEWS, ['results', cxOn() ? 'Results' : 'Reports', cxOn() ? 'chart' : 'file'], ...(ME?.admin ? [['admin', 'Admin', 'gauge']] : [])];
 function renderShell() {
   applyLook();
   const subs = sortedSubjects(), open = S.tasks.filter(t => !t.done).length, here = v => UI.view === v || (v === 'notes' && UI.view === 'notes');
@@ -48,8 +49,8 @@ function renderShell() {
    <div class="side-foot lb"><span>© ${new Date().getFullYear()} Swifty</span><span>Lyceum ${APP_VERSION}</span></div>`;
   const tb = $('#topbar');
   if (tb) tb.innerHTML = `<button class="tb-brand" data-a="nav" data-v="home" aria-label="Lyceum, go to Home">${LOGO}<span>Lyceum</span></button>
-   <nav class="tnav" aria-label="Sections"><span class="tglide" id="tglide" style="${moveTGlide.last || 'opacity:0'}"></span>${navList().map(n => navBtn(n, 'tnb')).join('')}</nav>
-   <div class="tb-r"><button class="tb-s" data-a="search" aria-label="Search (${MODK.trim()} K)">${NIC.search}<span class="tsl">Search</span><kbd>${MODK}K</kbd></button>${subs.length ? `<button class="ib tb-subs" data-a="subsMenu" aria-label="Subjects" title="Subjects">${NIC.book}</button>` : ''}<button class="btn acc" data-a="addTask">${ic('plus')}New task</button><button class="ib ${UI.view === 'prefs' ? 'on' : ''}" data-a="nav" data-v="prefs" aria-label="Settings" title="Settings">${NIC.prefs}</button></div>`;
+   <nav class="tnav" aria-label="Sections"><span class="tglide" id="tglide" style="${moveTGlide.last || 'opacity:0'}"></span>${navList().filter(n => n[0] !== 'admin').map(n => navBtn(n, 'tnb')).join('')}</nav>
+   <div class="tb-r"><button class="tb-s" data-a="search" aria-label="Search (${MODK.trim()} K)">${NIC.search}<span class="tsl">Search</span><kbd>${MODK}K</kbd></button>${subs.length ? `<button class="ib tb-subs" data-a="subsMenu" aria-label="Subjects" title="Subjects">${NIC.book}</button>` : ''}<button class="btn acc" data-a="addTask">${ic('plus')}New task</button>${ME?.admin ? `<button class="ib ${UI.view === 'admin' ? 'on' : ''}" data-a="nav" data-v="admin" aria-label="Admin" title="Admin">${NIC.gauge}</button>` : ''}<button class="ib ${UI.view === 'prefs' ? 'on' : ''}" data-a="nav" data-v="prefs" aria-label="Settings" title="Settings">${NIC.prefs}</button></div>`;
   $('#tabbar').innerHTML = `<div class="tabs glass"><span class="pill" id="pill" style="${movePill.last || ''}"></span>${VIEWS.map(([v, l, i]) => `<button class="tab ${UI.view === v ? 'on' : ''}" data-a="nav" data-v="${v}" aria-label="${l}">${NIC[i] || ic(i)}<span>${l}</span></button>`).join('')}</div><button class="fab glass" data-a="fab" aria-label="Add">${ic('plus')}</button>`;
   requestAnimationFrame(() => { movePill(); moveGlide(); moveTGlide(); }); updateSyncDot(); tickUpNext();
 }
