@@ -42,14 +42,37 @@ function applyRemote(row) {
     if (coll) S[coll] = S[coll].filter(x => x.id !== id);
     return true;
   }
-  if (dirty) return false; // our newer edit wins; it's about to be pushed
+  if (dirty) {
+    // Both sides changed. Settings and card progress are single shared records, so merge them key by key:
+    // keep what this device changed, take everything else from the newer copy. A stale device can then
+    // never undo a choice made somewhere else (e.g. the look reverting after the phone syncs).
+    const fix = MERGEABLE[row.kind]; if (!fix) return false; // other items: our newer edit wins; it's about to be pushed
+    let base; try { base = fix(JSON.parse(SYNCED[id])); } catch { return false; }
+    const merged = fix(merge3(base, fix(local.data), fix(row.data)));
+    SYNCED[id] = json; setSingleton(row.kind, merged);
+    pushSoon(); return true;
+  }
   if (local && canon(local.data) === json) { SYNCED[id] = json; return false; }
   SYNCED[id] = json;
-  if (row.kind === 'settings') S.settings = normaliseSettings(row.data);
+  if (row.kind === 'settings' || row.kind === 'cardstate') setSingleton(row.kind, row.data);
   else if (row.kind === 'compass') S.compass = row.data;
-  else if (row.kind === 'cardstate') S.cardstate = Object.assign({ id: 'cardstate', map: {} }, row.data);
   else { const coll = COLL[row.kind]; if (!coll) return false; const i = S[coll].findIndex(x => x.id === id); if (i >= 0) S[coll][i] = row.data; else S[coll].push(row.data); }
   return true;
+}
+
+const MERGEABLE = { settings: d => normaliseSettings(d), cardstate: d => Object.assign({ id: 'cardstate', map: {} }, d) };
+function setSingleton(kind, data) { if (kind === 'settings') S.settings = normaliseSettings(data); else S.cardstate = MERGEABLE.cardstate(data); }
+const isObj = x => x && typeof x === 'object' && !Array.isArray(x);
+function merge3(base, mine, theirs) {
+  const out = {};
+  for (const k of new Set([...Object.keys(mine), ...Object.keys(theirs), ...Object.keys(base)])) {
+    const b = base[k], m = mine[k], t = theirs[k];
+    if (canon(m) === canon(b)) { if (k in theirs) out[k] = t; }          // untouched here: take theirs
+    else if (canon(t) === canon(b)) { if (k in mine) out[k] = m; }       // untouched there: keep ours
+    else if (isObj(m) && isObj(t)) out[k] = merge3(isObj(b) ? b : {}, m, t);
+    else if (k in mine) out[k] = m;                                       // both changed: this device's edit wins
+  }
+  return out;
 }
 
 async function persistLocal() {
@@ -61,6 +84,9 @@ const persistSoon = debounce(persistLocal, 300);
 
 async function push() {
   if (!USER || !navigator.onLine) { updateSyncDot(); return; }
+  // Catch up first, so an edit made on a device that has been asleep is merged into the newest copy
+  // instead of replacing it.
+  try { const k = await pull(false); if (k) remoteChanged(k); } catch { updateSyncDot(); return; }
   const items = currentItems(), up = [];
   for (const [id, it] of items) { const j = canon(it.data); if (SYNCED[id] !== j) up.push({ id, kind: it.kind, data: it.data, deleted: false, _j: j }); }
   for (const id of Object.keys(SYNCED)) if (!items.has(id)) up.push({ id, kind: 'gone', data: {}, deleted: true, _j: null });
@@ -146,7 +172,17 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible' || !USER) return;
   liveLoop();
   if (Date.now() - EVENTS.at > 3600e3) syncCompass(false);
+  checkForUpdate();
 });
+// A Home Screen app can sit asleep for days running old code. When it wakes, load the newest version
+// (once per version, and never in the middle of typing).
+async function checkForUpdate() {
+  try {
+    const v = (await (await fetch('/version.txt', { cache: 'no-store' })).text()).trim();
+    if (!/^\d+\.\d+\.\d+$/.test(v) || v === APP_VERSION || ls.get('lyceum:reloadedFor', '') === v || isEditing()) return;
+    ls.set('lyceum:reloadedFor', v); await persistLocal(); location.reload();
+  } catch {}
+}
 
 /* ----- sign in / out ----- */
 async function startSession(user) {

@@ -364,7 +364,7 @@ Object.assign(A, {
 /* ---------- What's new: shown once on each device after an update ---------- */
 const WN_KEY = 'lyceum:seenVersion';
 function whatsNew(force) {
-  if (!force) { if (ls.get(WN_KEY, '') === APP_VERSION) return; ls.set(WN_KEY, APP_VERSION); }
+  if (!force) { if (String(ls.get(WN_KEY, '')).startsWith(WN_VERSION)) return; ls.set(WN_KEY, APP_VERSION); }
   const li = (icon, t, d) => `<li><span class="wn-i">${icon}</span><div><b>${t}</b><p>${d}</p></div></li>`;
   openSheet(`<div class="wn">
    <div class="wn-hero"><span class="wn-logo">${LOGO}</span><div><p class="eyebrow">Lyceum ${APP_VERSION}</p><h2>A new look, and it’s yours to change</h2></div><button class="iconbtn" data-a="closeSheet" aria-label="Close">${ic('x', 'sm')}</button></div>
