@@ -59,11 +59,13 @@ const fileKey = (uid, page, name) => `u${uid}/${page}/${Date.now().toString(36)}
 const ownsFile = (uid, key) => key.startsWith(`u${uid}/`) || (uid === 1 && !/^u\d+\//.test(key));
 
 /* ---------- sessions ---------- */
+function deviceOf(req) {
+  const ua = req.headers.get('user-agent') || '';
+  return /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Macintosh/.test(ua) ? 'Mac' : /Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'Windows' : /Linux|CrOS/.test(ua) ? 'Linux' : 'Browser';
+}
 async function newSession(env, req, uid) {
   const token = randomToken();
-  const ua = req.headers.get('user-agent') || '';
-  const device = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Macintosh/.test(ua) ? 'Mac' : /Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'Windows' : 'Browser';
-  await env.DB.prepare('INSERT INTO sessions(id,created,seen,device,uid) VALUES(?,?,?,?,?)').bind(await sha256(token), Date.now(), Date.now(), device, uid).run();
+  await env.DB.prepare('INSERT INTO sessions(id,created,seen,device,uid,client) VALUES(?,?,?,?,?,?)').bind(await sha256(token), Date.now(), Date.now(), deviceOf(req), uid, clientOf(req)).run();
   return token;
 }
 async function currentSession(env, req) {
@@ -71,8 +73,18 @@ async function currentSession(env, req) {
   const id = await sha256(token);
   const s = await env.DB.prepare('SELECT id,seen,uid FROM sessions WHERE id=?').bind(id).first();
   if (!s) return null;
-  if (Date.now() - s.seen > 864e5) await env.DB.prepare('UPDATE sessions SET seen=? WHERE id=?').bind(Date.now(), id).run();
+  if (Date.now() - s.seen > 10 * 60e3) await env.DB.prepare('UPDATE sessions SET seen=? WHERE id=?').bind(Date.now(), id).run();
   return { id, token, uid: s.uid, refresh: Date.now() - s.seen > 864e5 };
+}
+
+/* ---------- activity (for the owner's Admin page: counts and timestamps only, never what people wrote) ---------- */
+const TZ = 'Australia/Melbourne';
+const dayKey = (ms = Date.now()) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms));
+const bump = (env, uid, col, n = 1) => env.DB.prepare(`INSERT INTO activity(day,uid,${col}) VALUES(?,?,?) ON CONFLICT(day,uid) DO UPDATE SET ${col}=${col}+excluded.${col}`).bind(dayKey(), uid, n).run().catch(() => {});
+const logEvent = (env, uid, kind, detail = '') => env.DB.prepare('INSERT INTO events(at,uid,kind,detail) VALUES(?,?,?,?)').bind(Date.now(), uid ?? null, kind, String(detail).slice(0, 300)).run().catch(() => {});
+function clientOf(req) {
+  const c = String(req.headers.get('x-lyceum-client') || '').replace(/[^\w .()-]/g, '').slice(0, 40);
+  return c || null;
 }
 
 /* ---------- login rate limit (per network address) ---------- */
@@ -338,12 +350,102 @@ async function mcp(req, env, token) {
   if (req.method !== 'POST') return new Response('Method not allowed', { status: 405, headers: MCP_CORS });
   let body; try { body = await req.json(); } catch { return new Response(JSON.stringify(rpcErr(null, -32700, 'Parse error')), { status: 400, headers: { ...MCP_CORS, 'content-type': 'application/json' } }); }
   const st = new Store(env, owner.id), headers = { ...MCP_CORS, 'content-type': 'application/json' };
+  const calls = (Array.isArray(body) ? body : [body]).filter(x => x?.method === 'tools/call').length;
+  if (calls) await bump(env, owner.id, 'claude', calls);
   if (Array.isArray(body)) {
     const out = []; for (const m of body) { const r = await mcpHandle(m, st); if (r) out.push(r); }
     return out.length ? new Response(JSON.stringify(out), { headers }) : new Response(null, { status: 202, headers: MCP_CORS });
   }
   const out = await mcpHandle(body, st);
   return out ? new Response(JSON.stringify(out), { headers }) : new Response(null, { status: 202, headers: MCP_CORS });
+}
+
+/* ---------- Admin (the owner's dashboard). Every call checks that the signed-in account is an admin.
+   It shows accounts, devices, counts and activity, never the contents of anyone's notes, tasks or links. ---------- */
+async function admin(req, env, url, sub, s) {
+  const me = await userById(env, s.uid);
+  if (!me?.admin) return err('Not allowed', 403);
+  const m = req.method;
+  if (sub === '' && m === 'GET') {
+    const since = dayKey(Date.now() - 59 * 864e5), DB = env.DB;
+    const [users, sess, kinds, sets, act, ev, push, rem, cxr, tot] = await DB.batch([
+      DB.prepare('SELECT id,username,name,created,admin,notion_token IS NOT NULL AS notion,mcp_token IS NOT NULL AS claude FROM users ORDER BY id'),
+      DB.prepare('SELECT uid,device,client,created,seen FROM sessions ORDER BY seen DESC LIMIT 400'),
+      DB.prepare('SELECT uid,kind,COUNT(*) n,SUM(length(data)) bytes,MAX(updated) last FROM items WHERE deleted=0 GROUP BY uid,kind'),
+      DB.prepare("SELECT uid,COALESCE(json_extract(data,'$.ical'),'')<>'' ical,json_extract(data,'$.theme') theme,json_extract(data,'$.look.nav') nav,json_extract(data,'$.onboarded') onboarded,json_extract(data,'$.tz') tz FROM items WHERE id='settings' AND deleted=0"),
+      DB.prepare('SELECT day,uid,opens,edits,claude FROM activity WHERE day>=? ORDER BY day').bind(since),
+      DB.prepare('SELECT at,uid,kind,detail FROM events ORDER BY at DESC LIMIT 200'),
+      DB.prepare('SELECT uid,COUNT(*) n FROM push_subs GROUP BY uid'),
+      DB.prepare('SELECT uid,COUNT(*) n FROM reminders WHERE sent IS NULL GROUP BY uid'),
+      DB.prepare("SELECT uid,COALESCE(json_array_length(data,'$.tasks'),0)>0 synced,json_extract(data,'$.at') at FROM items WHERE kind='compass' AND deleted=0"),
+      DB.prepare('SELECT (SELECT COUNT(*) FROM items) items,(SELECT COUNT(*) FROM sessions) sessions,(SELECT COUNT(*) FROM push_subs) push,(SELECT COUNT(*) FROM reminders WHERE sent IS NULL) reminders,(SELECT COUNT(*) FROM reminders WHERE sent IS NOT NULL) sent'),
+    ]);
+    const by = (rows, key = 'uid') => rows.results.reduce((o, r) => ((o[r[key]] ||= []).push(r), o), {});
+    const sB = by(sess), kB = by(kinds), setB = by(sets), pB = by(push), rB = by(rem), cB = by(cxr), aB = by(act);
+    const now = Date.now(), d7 = dayKey(now - 6 * 864e5), d30 = dayKey(now - 29 * 864e5);
+    const list = users.results.map(u => {
+      const dev = sB[u.id] || [], k = kB[u.id] || [], st = setB[u.id]?.[0] || {}, a = aB[u.id] || [];
+      const sum = (rows, col, from) => rows.filter(r => r.day >= from).reduce((t, r) => t + (r[col] || 0), 0);
+      return {
+        id: u.id, username: u.username, name: u.name || '', created: u.created, admin: !!u.admin,
+        lastSeen: dev[0]?.seen || 0, devices: dev.slice(0, 12).map(d => ({ device: d.device, client: d.client, created: d.created, seen: d.seen })), deviceCount: dev.length,
+        items: Object.fromEntries(k.map(r => [r.kind, r.n])), bytes: k.reduce((t, r) => t + (r.bytes || 0), 0), lastEdit: Math.max(0, ...k.map(r => r.last || 0)),
+        links: { compassCal: !!st.ical, compassSync: !!cB[u.id]?.[0]?.synced, notion: !!u.notion, claude: !!u.claude, push: pB[u.id]?.[0]?.n || 0 },
+        reminders: rB[u.id]?.[0]?.n || 0, theme: st.theme || 'system', nav: st.nav || 'side', onboarded: !!st.onboarded, tz: st.tz || '',
+        week: { opens: sum(a, 'opens', d7), edits: sum(a, 'edits', d7), claude: sum(a, 'claude', d7), days: a.filter(r => r.day >= d7).length },
+        month: { opens: sum(a, 'opens', d30), edits: sum(a, 'edits', d30), claude: sum(a, 'claude', d30), days: a.filter(r => r.day >= d30).length },
+      };
+    });
+    const names = Object.fromEntries(users.results.map(u => [u.id, u.username]));
+    return json({
+      today: dayKey(), tz: TZ, max: MAX_USERS, invite: await inviteCode(env),
+      totals: { ...tot.results[0], users: users.results.length, dbBytes: tot.meta?.size_after || 0 },
+      users: list,
+      activity: act.results,
+      events: ev.results.map(e => ({ ...e, username: e.uid ? names[e.uid] || `#${e.uid}` : '' })),
+    });
+  }
+  if (sub === 'files' && m === 'GET') { // attachments in KV, added up per account (a few list calls, so it's loaded on its own)
+    const per = {}; let cursor, n = 0, pages = 0;
+    do {
+      const r = await env.FILES.list({ cursor, limit: 1000 }); pages++;
+      for (const k of r.keys) { const mm = k.name.match(/^u(\d+)\//); const id = mm ? +mm[1] : 1; const o = (per[id] ||= { files: 0, bytes: 0 }); o.files++; o.bytes += k.metadata?.size || 0; n++; }
+      cursor = r.list_complete ? null : r.cursor;
+    } while (cursor && pages < 5);
+    return json({ per, files: n, partial: !!cursor });
+  }
+  if (sub === 'user' && m === 'POST') {
+    const b = await req.json().catch(() => ({}));
+    const u = await userById(env, Number(b.id));
+    if (!u) return err('No such account', 404);
+    if (b.action === 'signout') {
+      const r = await env.DB.prepare('DELETE FROM sessions WHERE uid=? AND id<>?').bind(u.id, s.id).run();
+      await logEvent(env, me.id, 'admin', `signed out ${u.username}`);
+      return json({ ok: true, removed: r.meta?.changes || 0 });
+    }
+    if (b.action === 'reset') {
+      if (u.id === me.id) return err('Change your own password in Settings.');
+      const temp = [...crypto.getRandomValues(new Uint8Array(10))].map(x => 'abcdefghjkmnpqrstuvwxyz23456789'[x % 31]).join('');
+      await env.DB.batch([
+        env.DB.prepare('UPDATE users SET pw=? WHERE id=?').bind(JSON.stringify(await hashPassword(temp)), u.id),
+        env.DB.prepare('DELETE FROM sessions WHERE uid=?').bind(u.id),
+      ]);
+      await logEvent(env, me.id, 'admin', `reset password for ${u.username}`);
+      return json({ ok: true, password: temp });
+    }
+    if (b.action === 'delete') {
+      if (u.id === me.id || u.admin) return err('Admin accounts can’t be deleted here.');
+      if (String(b.confirm || '') !== u.username) return err('Type the username to confirm.');
+      await env.DB.batch(['items', 'sessions', 'reminders', 'push_subs', 'activity'].map(t => env.DB.prepare(`DELETE FROM ${t} WHERE uid=?`).bind(u.id))
+        .concat(env.DB.prepare('DELETE FROM users WHERE id=?').bind(u.id)));
+      let gone = 0, cursor;
+      do { const r = await env.FILES.list({ prefix: `u${u.id}/`, cursor, limit: 200 }); await Promise.all(r.keys.map(k => env.FILES.delete(k.name))); gone += r.keys.length; cursor = r.list_complete ? null : r.cursor; } while (cursor && gone < 600);
+      await logEvent(env, me.id, 'admin', `deleted account ${u.username}`);
+      return json({ ok: true, files: gone });
+    }
+    return err('Unknown action');
+  }
+  return err('Not found', 404);
 }
 
 /* ---------- router ---------- */
@@ -359,6 +461,13 @@ async function api(req, env, url) {
     const any = await env.DB.prepare('SELECT 1 FROM users LIMIT 1').first();
     const s = any ? await currentSession(env, req) : null;
     const u = s ? await userById(env, s.uid) : null;
+    if (u) {
+      const client = clientOf(req);
+      await env.DB.batch([
+        env.DB.prepare('UPDATE sessions SET seen=?, client=COALESCE(?,client) WHERE id=?').bind(Date.now(), client, s.id),
+        env.DB.prepare('INSERT INTO activity(day,uid,opens) VALUES(?,?,1) ON CONFLICT(day,uid) DO UPDATE SET opens=opens+1').bind(dayKey(), u.id),
+      ]).catch(() => {});
+    }
     return json({ setup: !!any, signedIn: !!u, ...(u ? { uid: u.id, username: u.username, name: u.name || '', admin: !!u.admin, compassSync: !!u.admin } : {}) }, 200, s?.refresh ? { 'set-cookie': sessionCookie(s.token) } : {});
   }
   if ((path === 'setup' || path === 'signup') && m === 'POST') {
@@ -377,6 +486,7 @@ async function api(req, env, url) {
     const name = String(b.name || '').trim().slice(0, 60);
     const r = await env.DB.prepare('INSERT INTO users(username,name,pw,created,admin) VALUES(?,?,?,?,?) RETURNING id').bind(username, name, JSON.stringify(await hashPassword(pw)), Date.now(), first ? 1 : 0).first();
     if (name) await upsertItems(env, r.id, [{ id: 'settings', kind: 'settings', data: { name } }]);
+    await logEvent(env, r.id, first ? 'setup' : 'signup', username);
     await noteFailure(env, ip); // counts towards the same limit, so one network can't make lots of accounts
     return json({ ok: true, uid: r.id }, 200, { 'set-cookie': sessionCookie(await newSession(env, req, r.id)) });
   }
@@ -384,8 +494,9 @@ async function api(req, env, url) {
     if (await tooManyTries(env, ip)) return err('Too many tries. Wait 15 minutes and try again.', 429);
     const b = await req.json().catch(() => ({}));
     const u = await userByName(env, b.username);
-    if (!(await checkPassword(u?.pw, String(b.password || '')))) { await noteFailure(env, ip); return err('That username or password isn’t right.', 401, { code: 'bad_password' }); }
+    if (!(await checkPassword(u?.pw, String(b.password || '')))) { await noteFailure(env, ip); await logEvent(env, u?.id, 'login_failed', u ? '' : 'unknown username'); return err('That username or password isn’t right.', 401, { code: 'bad_password' }); }
     await env.DB.prepare('DELETE FROM attempts WHERE ip=?').bind(ip).run();
+    await logEvent(env, u.id, 'login', deviceOf(req));
     return json({ ok: true, uid: u.id }, 200, { 'set-cookie': sessionCookie(await newSession(env, req, u.id)) });
   }
   if (path === 'cron' && m === 'POST') { // manual trigger for testing; the real one runs on a schedule
@@ -398,18 +509,20 @@ async function api(req, env, url) {
   if (!s) return err('Sign in first.', 401, { code: 'signed_out' });
   const uid = s.uid;
 
-  if (path === 'logout' && m === 'POST') { await env.DB.prepare('DELETE FROM sessions WHERE id=?').bind(s.id).run(); return json({ ok: true }, 200, { 'set-cookie': sessionCookie('', 0) }); }
+  if (path === 'logout' && m === 'POST') { await logEvent(env, uid, 'logout'); await env.DB.prepare('DELETE FROM sessions WHERE id=?').bind(s.id).run(); return json({ ok: true }, 200, { 'set-cookie': sessionCookie('', 0) }); }
   if (path === 'password' && m === 'POST') {
     const b = await req.json().catch(() => ({}));
     if (!(await checkPassword((await userById(env, uid))?.pw, String(b.current || '')))) return err('Your current password isn’t right.', 403);
     const pw = String(b.password || ''); if (pw.length < 8 || pw.length > 200) return err('Use at least 8 characters.');
     await env.DB.prepare('UPDATE users SET pw=? WHERE id=?').bind(JSON.stringify(await hashPassword(pw)), uid).run();
     await env.DB.prepare('DELETE FROM sessions WHERE uid=? AND id<>?').bind(uid, s.id).run();
+    await logEvent(env, uid, 'password');
     return json({ ok: true });
   }
   if (path === 'invite' && m === 'GET') { // only the first account can see and change the invite code
     if (!(await userById(env, uid))?.admin) return err('Not allowed', 403);
     const n = (await env.DB.prepare('SELECT COUNT(*) n FROM users').first()).n;
+    if (url.searchParams.get('new') === '1') await logEvent(env, uid, 'invite_new');
     return json({ code: await inviteCode(env, url.searchParams.get('new') === '1'), users: n, max: MAX_USERS });
   }
   if (path === 'items' && m === 'GET') {
@@ -426,6 +539,7 @@ async function api(req, env, url) {
     if (b.items.length > 500) return err('Too many at once');
     if (!(await userById(env, uid))?.admin) { for (const r of b.items) if (r?.kind === 'compass' && r.data && typeof r.data === 'object') for (const k of CX_OWNER_ONLY) delete r.data[k]; }
     await upsertItems(env, uid, b.items);
+    if (b.items.length) await bump(env, uid, 'edits', b.items.length);
     return json({ ok: true });
   }
   if (path === 'reminders' && m === 'POST') {
@@ -455,10 +569,11 @@ async function api(req, env, url) {
     return json({ sent });
   }
   if (path === 'ical' && m === 'POST') { const b = await req.json().catch(() => ({})); return fetchCalendar(b.url); }
+  if (path === 'admin' || path.startsWith('admin/')) return admin(req, env, url, path.slice(6), s);
   if (path === 'connector' && m === 'GET') {
     let token = (await userById(env, uid))?.mcp_token;
     const fresh = url.searchParams.get('new') === '1';
-    if ((!token && url.searchParams.get('make') === '1') || fresh) { token = 'sch_' + randomToken(24); await env.DB.prepare('UPDATE users SET mcp_token=? WHERE id=?').bind(token, uid).run(); }
+    if ((!token && url.searchParams.get('make') === '1') || fresh) { token = 'sch_' + randomToken(24); await env.DB.prepare('UPDATE users SET mcp_token=? WHERE id=?').bind(token, uid).run(); await logEvent(env, uid, 'claude_link'); }
     return json({ url: token ? `${url.origin}/mcp/${token}` : '' });
   }
   if (path.startsWith('notion/')) return notion(req, env, url, path.slice(7), uid);
@@ -480,9 +595,18 @@ export default {
       return new Response('Not found', { status: 404 });
     } catch (e) {
       console.error(e?.stack || e);
+      await logEvent(env, null, 'error', `${req.method} ${url.pathname.replace(/\/mcp\/[^/]+/, '/mcp/…').slice(0, 80)}: ${String(e?.message || e).slice(0, 200)}`);
       return err('Something went wrong on the server. Try again.', 500);
     }
   },
-  async scheduled(event, env, ctx) { ctx.waitUntil(sendDueReminders(env)); },
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(sendDueReminders(env));
+    const d = new Date(event.scheduledTime || Date.now());
+    if (d.getUTCHours() === 16 && d.getUTCMinutes() < 2) ctx.waitUntil(env.DB.batch([ // tidy up once a day: keep 90 days of history
+      env.DB.prepare('DELETE FROM events WHERE at<?').bind(Date.now() - 90 * 864e5),
+      env.DB.prepare('DELETE FROM activity WHERE day<?').bind(dayKey(Date.now() - 400 * 864e5)),
+      env.DB.prepare('DELETE FROM sessions WHERE seen<?').bind(Date.now() - 400 * 864e5),
+    ]).catch(() => {}));
+  },
 };
 export { encryptPush, vapidJwt, b64u, hashPassword };

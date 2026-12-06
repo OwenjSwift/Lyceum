@@ -7,7 +7,7 @@ let EVENTS = { link: '', at: 0, list: [] }; // Compass cache (this device only)
 const Sync = { online: navigator.onLine, busy: false, lastOk: 0, error: '', ready: false };
 
 async function api(path, { method = 'GET', body, raw = false, headers = {} } = {}) {
-  const opt = { method, headers: { ...headers }, credentials: 'same-origin', cache: 'no-store' };
+  const opt = { method, headers: { 'x-lyceum-client': `${window.__TAURI__ ? 'Desktop app' : matchMedia('(display-mode: standalone)').matches ? 'Home Screen app' : 'Browser'} ${APP_VERSION}`, ...headers }, credentials: 'same-origin', cache: 'no-store' };
   if (method !== 'GET') opt.headers['x-schoolify'] = '1';
   if (body !== undefined) { if (raw) opt.body = body; else { opt.body = JSON.stringify(body); opt.headers['content-type'] = 'application/json'; } }
   const r = await fetch('/api/' + path, opt);
