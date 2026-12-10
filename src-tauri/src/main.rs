@@ -137,6 +137,59 @@ async fn check_for_update(app: AppHandle) {
     }
 }
 
+// App icon chosen in Lyceum's Settings > Customise. The page asks for it on every launch, so the Dock
+// (macOS) or the window and taskbar icon (Windows, Linux) matches while Lyceum is open. "classic" puts the
+// app's own icon back. When Lyceum isn't running, the Dock shows the app's own icon, as macOS always does.
+const APP_ICONS: &[(&str, &[u8])] = &[
+    ("daylight", include_bytes!("../../web/icons/alt/daylight-512.png")),
+    ("paper", include_bytes!("../../web/icons/alt/paper-512.png")),
+    ("pastel", include_bytes!("../../web/icons/alt/pastel-512.png")),
+    ("forest", include_bytes!("../../web/icons/alt/forest-512.png")),
+    ("ocean", include_bytes!("../../web/icons/alt/ocean-512.png")),
+    ("ember", include_bytes!("../../web/icons/alt/ember-512.png")),
+    ("rose", include_bytes!("../../web/icons/alt/rose-512.png")),
+    ("mono", include_bytes!("../../web/icons/alt/mono-512.png")),
+];
+
+#[tauri::command]
+fn set_app_icon(app: AppHandle, name: String) -> Result<(), String> {
+    let bytes: Option<&'static [u8]> = if name == "classic" {
+        None
+    } else {
+        Some(APP_ICONS.iter().find(|(n, _)| *n == name).map(|(_, b)| *b).ok_or("Unknown icon")?)
+    };
+    #[cfg(target_os = "macos")]
+    app.run_on_main_thread(move || set_dock_icon(bytes)).map_err(|e| e.to_string())?;
+    #[cfg(not(target_os = "macos"))]
+    {
+        let img = match bytes {
+            Some(b) => tauri::image::Image::from_bytes(b).map_err(|e| e.to_string())?,
+            None => match app.default_window_icon() {
+                Some(i) => i.clone().to_owned(),
+                None => return Ok(()),
+            },
+        };
+        for w in app.webview_windows().values() {
+            let _ = w.set_icon(img.clone());
+        }
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn set_dock_icon(bytes: Option<&'static [u8]>) {
+    use objc2::{AllocAnyThread, MainThreadMarker};
+    use objc2_app_kit::{NSApplication, NSImage};
+    use objc2_foundation::NSData;
+    let Some(mtm) = MainThreadMarker::new() else { return };
+    let app = NSApplication::sharedApplication(mtm);
+    let img = bytes.and_then(|b| NSImage::initWithData(NSImage::alloc(), &NSData::with_bytes(b)));
+    #[allow(unused_unsafe)]
+    unsafe {
+        app.setApplicationIconImage(img.as_deref());
+    }
+}
+
 #[tauri::command]
 fn restart_app(app: AppHandle, window: WebviewWindow) {
     if window.label() == "main" {
@@ -149,7 +202,7 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(CompassState::default())
-        .invoke_handler(tauri::generate_handler![compass_sync, compass_should_sync, compass_done, compass_login, compass_progress, restart_app])
+        .invoke_handler(tauri::generate_handler![compass_sync, compass_should_sync, compass_done, compass_login, compass_progress, restart_app, set_app_icon])
         .setup(|app| {
             WebviewWindowBuilder::new(app, "main", WebviewUrl::External(APP_URL.parse().unwrap()))
                 .title("Lyceum")

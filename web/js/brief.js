@@ -302,7 +302,10 @@ const APP_ICONS = [['classic', 'Classic'], ['daylight', 'Daylight'], ['paper', '
 const curIcon = () => APP_ICONS.some(x => x[0] === S.settings.appIcon) ? S.settings.appIcon : 'classic';
 let manifestUrl = null;
 function applyIcon() {
-  const k = curIcon(), alt = n => k === 'classic' && n !== 180 ? `/icons/icon-${n}.png` : `/icons/alt/${k}-${n}.png`;
+  const k = curIcon();
+  // In the desktop app, the Dock (Mac) or taskbar (Windows, Linux) icon follows too. Older app versions don't know this, so errors are ignored.
+  if (window.__TAURI__?.core && applyIcon.desk !== k) { applyIcon.desk = k; window.__TAURI__.core.invoke('set_app_icon', { name: k }).catch(() => {}); }
+  const alt = n => k === 'classic' && n !== 180 ? `/icons/icon-${n}.png` : `/icons/alt/${k}-${n}.png`;
   $('link[rel="icon"]')?.setAttribute('href', k === 'classic' ? '/icons/icon-32.png' : alt(192));
   $('link[rel="apple-touch-icon"]')?.setAttribute('href', k === 'classic' ? '/icons/apple-touch-icon.png' : alt(180));
   const ml = $('link[rel="manifest"]'); if (!ml) return;
