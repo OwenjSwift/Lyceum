@@ -217,7 +217,23 @@ function vTasks() {
     if (!body) body = `<div class="empty">${ic('check')}<b>All caught up</b>Add homework or a task with the plus button.</div>`;
   }
   return header('Tasks', `${S.tasks.filter(x => !x.done).length} to do`, `<button class="iconbtn acc" data-a="addTask" aria-label="Add task">${ic('plus', 'sm')}</button>`) +
-    `<div style="margin-bottom:14px"><div class="seg"><button class="${UI.taskF === 'todo' ? 'on' : ''}" data-a="taskF" data-f="todo">To do</button><button class="${UI.taskF === 'done' ? 'on' : ''}" data-a="taskF" data-f="done">Done</button></div></div>${body}`;
+    `<div style="margin-bottom:14px"><div class="seg"><button class="${UI.taskF === 'todo' ? 'on' : ''}" data-a="taskF" data-f="todo">To do</button><button class="${UI.taskF === 'done' ? 'on' : ''}" data-a="taskF" data-f="done">Done</button></div></div><div class="tk-wrap"><div class="tk-main">${body}</div>${taskSide()}</div>`;
+}
+// Wide screens: an overview beside the list, so the page isn't half empty
+function taskSide() {
+  const t = today(), tk = K(t), open = S.tasks.filter(x => !x.done), wk = K(addD(t, -6));
+  const days = [...Array(7)].map((_, i) => { const d = addD(t, i), k = K(d); return { d, k, ts: open.filter(x => x.due === k) }; });
+  const max = Math.max(1, ...days.map(x => x.ts.length));
+  const subs = sortedSubjects().map(x => ({ x, n: open.filter(t => t.sub === x.id).length })).filter(x => x.n).sort((a, b) => b.n - a.n);
+  const smax = Math.max(1, ...subs.map(x => x.n));
+  const doneWk = S.tasks.filter(x => x.done && x.doneAt && K(new Date(x.doneAt)) >= wk).length, over = open.filter(x => x.due < tk).length;
+  const pct = doneWk + open.length ? Math.round(doneWk / (doneWk + open.length) * 100) : 100;
+  return `<aside class="tk-side">
+   <section class="card tk-week"><div class="card-h"><h2>Next 7 days</h2><span class="faint num">${plural(days.reduce((a, b) => a + b.ts.length, 0), 'task')}</span></div>
+    <div class="tkw">${days.map((x, i) => `<button class="tkd ${i ? '' : 'on'}" data-a="nav" data-v="calendar" title="${fmtLong(x.d)}: ${plural(x.ts.length, 'task')}"><small>${i ? DOW[x.d.getDay()].slice(0, 3) : 'Today'}</small><span class="tkb"><i style="height:${x.ts.length / max * 100}%">${x.ts.map(t => `<em style="${pv(t.sub)}"></em>`).join('')}</i></span><b class="num">${x.d.getDate()}</b></button>`).join('')}</div></section>
+   <section class="card tk-prog"><div class="tkr" style="--v:${pct}"><b class="num">${pct}%</b></div><div><h2>${doneWk ? `${plural(doneWk, 'task')} done this week` : 'Nothing ticked off this week yet'}</h2><p class="faint">${over ? `${plural(over, 'task')} overdue. ` : ''}${open.length ? `${open.length} still to do.` : 'All caught up.'}</p></div></section>
+   ${subs.length ? `<section class="card tk-subs"><div class="card-h"><h2>By subject</h2></div>${subs.map(({ x, n }) => `<button class="tks" data-a="openClass" data-sub="${x.id}" style="${pv(x.id)}"><span class="dot"></span><span class="nm">${esc(x.name)}</span><span class="tkbar"><i style="width:${n / smax * 100}%"></i></span><b class="num">${n}</b></button>`).join('')}</section>` : ''}
+  </aside>`;
 }
 function subjectChips(sel) {
   const list = sortedSubjects();

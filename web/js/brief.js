@@ -255,11 +255,11 @@ function vCompare() {
   if (!me.on) return head + `<section class="card cmp-intro"><div class="cmp-art" aria-hidden="true">${[0, 1, 2].map(i => `<span style="--i:${i}"></span>`).join('')}</div><div><h2>See when you’re in class together</h2>
     <p class="muted">Share your school week with friends who use Lyceum. You’ll see the classes you have together and when you’re both free. Only your class names, times and rooms are shared, never your tasks, notes or results.</p>
     <p class="faint" style="font-size:13px">You only see friends who share too, and you can stop sharing any time.</p>
-    <button class="btn acc" data-a="ttShare" ${mine.length ? '' : 'disabled'}>${ic('users', 'sm')}Share my timetable</button>${mine.length ? '' : `<p class="faint" style="margin-top:8px">Add your Compass timetable first.</p>`}</div></section>`;
+    <button class="btn acc" data-a="ttShare" ${mine.length ? '' : 'disabled'}>${ic('users', 'sm')}Share my timetable</button>${mine.length ? '' : `<p class="faint" style="margin-top:8px">Add your Compass timetable first.</p>`}</div></section>${cmpMine(mine)}`;
   if (!TTF) { loadFriends(); return head + `<div class="bf-empty"><span class="spinner"></span><span>Loading your friends…</span></div>`; }
   if (TTF.error) return head + `<div class="bf-empty">${ic('info')}<span>${esc(TTF.error)}</span><button class="btn" data-a="ttReload">Try again</button></div>`;
   const fr = TTF.friends || [];
-  if (!fr.length) return head + `<section class="card cmp-intro"><div><h2>No friends sharing yet</h2><p class="muted">When a friend turns on sharing in their Lyceum (Calendar, then Compare), they show up here.</p>${ME?.admin ? `<button class="btn" data-a="inviteSheet">Invite friends</button>` : ''}</div></section>`;
+  if (!fr.length) return head + `<section class="card cmp-intro"><div><h2>No friends sharing yet</h2><p class="muted">When a friend turns on sharing in their Lyceum (Calendar, then Compare), they show up here.</p>${ME?.admin ? `<button class="btn" data-a="inviteSheet">Invite friends</button>` : ''}</div></section>${cmpMine(mine)}`;
   if (!fr.some(f => f.id === UI.ttWith)) UI.ttWith = fr[0].id;
   const f = fr.find(x => x.id === UI.ttWith), M = cmpMatch(mine, f.week);
   return head + `<div class="cmp-fr" role="group" aria-label="Friends">${fr.map(x => `<button class="cmp-chip ${x.id === f.id ? 'on' : ''}" data-a="ttWith" data-id="${x.id}" aria-pressed="${x.id === f.id}"><span class="av">${esc((x.name || '?').trim()[0].toUpperCase())}</span>${esc(x.name)}</button>`).join('')}</div>
@@ -269,6 +269,8 @@ function vCompare() {
    <section class="card cmp-grid">${cmpGrid(mine, f, M)}</section>
    <div class="cmp-key"><span><i class="me"></i>You</span><span><i class="fr"></i>${esc(f.name)}</span><span><i class="tg"></i>Together</span><span><i class="free"></i>Both free</span></div>`;
 }
+// Your own week, so the page shows what sharing looks like before anyone else joins
+const cmpMine = mine => mine.length ? `<div class="cmp-ph"><h3>Your week</h3><span class="faint">This is what friends see when you share</span></div><div class="cmp-tabs seg" role="group" aria-label="Day">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri'].map((d, i) => `<button class="${UI.ttDay === i ? 'on' : ''}" data-a="ttDay" data-d="${i}">${d}</button>`).join('')}</div><section class="card cmp-grid cmp-mine">${cmpGrid(mine, { week: [] }, { together: [], free: [] })}</section>` : '';
 function cmpMatch(a, b) {
   const together = [], subj = new Set(), free = [];
   for (const x of a) for (const y of b) if (x.d === y.d && Math.abs(x.s - y.s) < 10 && (x.c && x.c === y.c || (x.n === y.n && x.l && x.l === y.l))) together.push([x, y]);
