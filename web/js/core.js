@@ -1,7 +1,7 @@
 'use strict';
 /* Lyceum core: helpers, dates, palette, icons, local storage, state shape. */
-const APP_VERSION = '3.0.1';
-const WN_VERSION = '3.0'; // the release the What's new sheet describes; it shows once per device for it
+const APP_VERSION = '3.1.0';
+const WN_VERSION = '3.1'; // the release the What's new sheet describes; it shows once per device for it
 const VAPID_PUBLIC = 'BFkXYuqnG6JW36CfVzk6llRBccfdLngvPyj6GPFVIAu3TsMOyoW9zcp63lRRoGj4RpEMMR7Bs-rcvpQm7MSgXpA';
 
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];

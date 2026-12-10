@@ -16,9 +16,18 @@ const PRESETS = [
   ['ember', 'Ember', 'dark', '#f08a4b', 'Black with orange'],
   ['rose', 'Rose', 'dark', '#ec6a9c', 'Black with pink'],
   ['mono', 'Mono', 'dark', '#e6e6e8', 'Black and white'],
+  ['sky', 'Sky', 'light', '#2f7fd8', 'Pale blue, bright ink'],
+  ['mint', 'Mint', 'light', '#13916b', 'Fresh green on white'],
+  ['peach', 'Peach', 'light', '#d9622f', 'Warm cream, orange ink'],
+  ['sakura', 'Sakura', 'light', '#cf4f86', 'Blossom pink'],
+  ['slate', 'Slate', 'dark', '#9fb3cc', 'Cool blue-grey'],
+  ['aurora', 'Aurora', 'dark', '#2fd4c0', 'Black with teal'],
+  ['cherry', 'Cherry', 'dark', '#f2555a', 'Black with red'],
+  ['gold', 'Gold', 'dark', '#e2b64a', 'Black with gold'],
 ];
+const LIGHT_TINT = { sky: '#f7f9fc', mint: '#f6faf8', peach: '#fbf7f2', sakura: '#fcf7f9' };
 const curPreset = () => S.settings.preset || 'classic';
-const presetBg = (k, mode, acc) => k === 'midnight' ? '#0c1222' : k === 'lavender' ? '#f1edfa' : mode === 'dark' ? `color-mix(in srgb,${acc} 6%,#0a0a0b)` : mode === 'light' ? '#f5f3ee' : 'linear-gradient(135deg,#f2f1f6 50%,#08080b 50%)';
+const presetBg = (k, mode, acc) => LIGHT_TINT[k] ? `color-mix(in srgb,${acc} 12%,${LIGHT_TINT[k]})` : k === 'midnight' ? '#0c1222' : k === 'lavender' ? '#f1edfa' : mode === 'dark' ? `color-mix(in srgb,${acc} 6%,#0a0a0b)` : mode === 'light' ? '#f5f3ee' : 'linear-gradient(135deg,#f2f1f6 50%,#08080b 50%)';
 function applyTheme() {
   const r = document.documentElement, [k, , mode, acc] = PRESETS.find(p => p[0] === curPreset()) || PRESETS[0];
   if (mode === 'system') r.removeAttribute('data-app-theme'); else r.setAttribute('data-app-theme', mode);
@@ -30,10 +39,12 @@ function applyTheme() {
   if (k === 'midnight') { r.style.setProperty('--bg', '#0a1020'); r.style.setProperty('--surface', '#111a2e'); r.style.setProperty('--surface-2', '#19233b'); r.style.setProperty('--side-bg', '#0d1427'); r.style.setProperty('--line-2', '#223050'); }
   if (k === 'paper') { r.style.setProperty('--bg', '#f5f3ee'); r.style.setProperty('--side-bg', '#efece5'); r.style.setProperty('--surface-2', '#ebe8e1'); r.style.setProperty('--line-2', '#e2ded4'); }
   if (k === 'lavender') { r.style.setProperty('--bg', '#f3f0fa'); r.style.setProperty('--side-bg', '#ede8f8'); r.style.setProperty('--surface-2', '#ece7f7'); r.style.setProperty('--line-2', '#e2dbf3'); }
+  if (LIGHT_TINT[k]) { const b = LIGHT_TINT[k]; r.style.setProperty('--bg', `color-mix(in srgb,${acc} 7%,${b})`); r.style.setProperty('--side-bg', `color-mix(in srgb,${acc} 10%,${b})`); r.style.setProperty('--surface-2', `color-mix(in srgb,${acc} 9%,#eeeef2)`); r.style.setProperty('--line-2', `color-mix(in srgb,${acc} 16%,#e4e4ea)`); }
+  if (k === 'slate') { r.style.setProperty('--bg', '#0e1217'); r.style.setProperty('--surface', '#161b22'); r.style.setProperty('--surface-2', '#1f2630'); r.style.setProperty('--side-bg', '#11161c'); r.style.setProperty('--line-2', '#27303b'); }
   r.style.setProperty('--on-accent', k === 'mono' ? '#111' : '#fff');
   r.style.setProperty('--accent-ink', mode === 'dark' ? `color-mix(in srgb,${acc} 80%,#fff)` : acc);
   const dark = mode === 'dark' || (mode === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
-  $('meta[name="theme-color"]')?.setAttribute('content', k === 'midnight' ? '#0a1020' : dark ? '#08080b' : k === 'paper' ? '#f5f3ee' : k === 'lavender' ? '#f3f0fa' : '#f2f1f6');
+  $('meta[name="theme-color"]')?.setAttribute('content', k === 'midnight' ? '#0a1020' : dark ? '#08080b' : k === 'paper' ? '#f5f3ee' : k === 'lavender' ? '#f3f0fa' : k === 'slate' ? '#0e1217' : LIGHT_TINT[k] || '#f2f1f6');
   if (typeof applyLook === 'function') applyLook();
 }
 
@@ -41,7 +52,7 @@ function applyTheme() {
 const VIEWS = [['home', 'Home', 'home'], ['calendar', 'Calendar', 'cal'], ['tasks', 'Tasks', 'check'], ['notes', 'Notes', 'note'], ['study', 'Study', 'study']];
 // renderShell, the sidebar and top bar live in look.js
 function movePill() { const pill = $('#pill'), b = $('.tab.on'); if (!pill) return; if (!b) { pill.style.opacity = 0; return; } pill.style.opacity = 1; pill.style.width = b.offsetWidth + 'px'; pill.style.transform = `translateX(${b.offsetLeft}px)`; movePill.last = `width:${b.offsetWidth}px;transform:translateX(${b.offsetLeft}px)`; }
-function header(title, eyebrow = '', acts = '') { return `<header class="vh"><div>${eyebrow ? `<p class="eyebrow">${eyebrow}</p>` : ''}<h1>${title}</h1></div><div class="vh-act">${acts}<button class="iconbtn phone-only" data-a="search" aria-label="Search">${ic('search', 'sm')}</button><button class="iconbtn phone-only" data-a="nav" data-v="prefs" aria-label="Settings">${ic('prefs', 'sm')}</button></div></header>`; }
+function header(title, eyebrow = '', acts = '') { return `<header class="vh"><div>${eyebrow ? `<p class="eyebrow">${eyebrow}</p>` : ''}<h1>${title}</h1></div><div class="vh-act">${acts}${UI.view !== 'brief' && UI.view !== 'prefs' ? `<button class="iconbtn phone-only" data-a="nav" data-v="brief" aria-label="Morning brief">${ic('sun', 'sm')}</button>` : ''}<button class="iconbtn phone-only" data-a="search" aria-label="Search">${ic('search', 'sm')}</button><button class="iconbtn phone-only" data-a="nav" data-v="prefs" aria-label="Settings">${ic('prefs', 'sm')}</button></div></header>`; }
 
 const after = {};
 function render() {
@@ -52,7 +63,7 @@ function render() {
   document.body.classList.toggle('focus', UI.view === 'notes' && !!UI.focus && UI.notesSel?.type === 'page' && !!pageById(UI.notesSel.id));
   renderShell();
   const m = $('#main');
-  const fn = { home: vHome, calendar: vCal, tasks: vTasks, notes: vNotes, study: vStudy, prefs: vPrefs, class: vClass, results: vResults, admin: vAdmin }[UI.view] || vHome;
+  const fn = { brief: vBrief, compare: vCompare, home: vHome, calendar: vCal, tasks: vTasks, notes: vNotes, study: vStudy, prefs: vPrefs, class: vClass, results: vResults, admin: vAdmin }[UI.view] || vHome;
   m.innerHTML = `<div class="view${navAnim ? ' enter ' + navAnim : ''}${navStag ? ' stag' : ''}">${fn()}</div>`; navAnim = null; navStag = false;
   after[UI.view]?.();
   updIsland();
@@ -178,7 +189,7 @@ function vCal() {
   }
   const sd = P(UI.calSel); const a = calAnim; calAnim = '';
   const eyebrow = S.settings.ical ? (EVENTS.at ? `Compass · updated ${ago(EVENTS.at)}` : 'Compass') : 'Add Compass in Settings';
-  return header('Calendar', eyebrow, `${S.settings.ical ? `<button class="iconbtn" data-a="syncCompass" aria-label="Update timetable">${ic('sync', 'sm')}</button>` : ''}<button class="iconbtn acc" data-a="addTask" data-date="${UI.calSel}" aria-label="Add task">${ic('plus', 'sm')}</button>`) +
+  return header('Calendar', eyebrow, `<button class="btn" data-a="nav" data-v="compare">${ic('users', 'sm')}Compare</button>${S.settings.ical ? `<button class="iconbtn" data-a="syncCompass" aria-label="Update timetable">${ic('sync', 'sm')}</button>` : ''}<button class="iconbtn acc" data-a="addTask" data-date="${UI.calSel}" aria-label="Add task">${ic('plus', 'sm')}</button>`) +
     `<div class="calwrap cal-${(S.settings.look || {}).cal || 'grid'}"><section class="card calcard"><div class="calhead"><h2>${MON[m.getMonth()]} <span>${m.getFullYear()}</span></h2><div class="calnav"><button class="btn" data-a="calToday">Today</button><button class="iconbtn" data-a="calMove" data-n="-1" aria-label="Previous month">${ic('chevL', 'sm')}</button><button class="iconbtn" data-a="calMove" data-n="1" aria-label="Next month">${ic('chevR', 'sm')}</button></div></div><div class="mhs" aria-hidden="true">${heads}</div><div class="mgrid ${a}" id="mgrid">${cells}</div></section>
   <section class="card agenda"><div class="card-h"><div><p class="eyebrow">${rel(UI.calSel) === 'Today' ? 'Today' : rel(UI.calSel) === DOW[sd.getDay()] ? 'This week' : rel(UI.calSel)}</p><h3>${fmtLong(sd)}</h3></div><button class="btn" data-a="addTask" data-date="${UI.calSel}">${ic('plus')}Add</button></div>${agendaHTML(UI.calSel)}</section></div>`;
 }
@@ -386,7 +397,7 @@ function generalHTML() {
   ${ME?.admin ? `<section><h2>Friends</h2><div class="list"><div class="li"><span class="avatar">${ic('user', 'sm')}</span><div class="lt">Invite friends<small>Friends make their own free account with your invite code. They can’t see your things and you can’t see theirs.</small></div><button class="btn" data-a="inviteSheet">Invite</button></div><div class="li"><span class="avatar">${ic('chart', 'sm')}</span><div class="lt">Admin<small>Everyone’s accounts, devices and how much Lyceum is being used. Only you can see it.</small></div><button class="btn" data-a="nav" data-v="admin">Open</button></div></div></section>` : ''}
   ${isStandalone() ? '' : `<section><h2>Install</h2><div class="list"><div class="li"><span class="avatar acc">${ic('phone', 'sm')}</span><div class="lt">Add Lyceum to your ${isIOS() ? 'Home Screen' : /Mac/.test(navigator.userAgent) ? 'Dock' : 'device'}<small>${isIOS() ? 'In Safari, tap the Share button, then Add to Home Screen.' : /Mac/.test(navigator.userAgent) ? 'In Safari, choose File, then Add to Dock. In Chrome, use the install icon in the address bar.' : 'Use your browser’s Install option.'} It then opens like an app and can send reminders.</small></div></div></div></section>`}
   <section><h2>Home</h2><div class="list"><div class="li"><label class="lt" for="nm">Your name</label><input id="nm" class="subname" style="text-align:right;max-width:180px" value="${esc(st.name)}" placeholder="Optional"></div>
-   <div class="li" style="flex-wrap:wrap"><div class="lt">Open the app on</div><div class="seg">${[['home', 'Home'], ['calendar', 'Calendar'], ['tasks', 'Tasks']].map(([v, l]) => `<button class="${st.startView === v ? 'on' : ''}" data-a="setStart" data-v="${v}">${l}</button>`).join('')}</div></div></div></section>
+   <div class="li" style="flex-wrap:wrap"><div class="lt">Open the app on</div><div class="seg">${[['home', 'Home'], ['brief', 'Brief'], ['calendar', 'Calendar'], ['tasks', 'Tasks']].map(([v, l]) => `<button class="${st.startView === v ? 'on' : ''}" data-a="setStart" data-v="${v}">${l}</button>`).join('')}</div></div></div></section>
   <section id="compass"><h2>Compass timetable</h2><div class="list"><div class="pad">${compassField('cf')}</div></div></section>
   <section><h2>Subjects</h2><div class="list">${sortedSubjects().map(s => `<div class="li sub-li" style="${pv(s.id)}"><span class="dot" style="width:12px;height:12px"></span><div class="subcol"><input class="subname" data-subname="${s.id}" value="${esc(s.name)}" aria-label="Subject name"><input class="subalias" data-subalias="${s.id}" value="${esc(s.aliases || '')}" placeholder="Compass names, e.g. 12BUS" aria-label="Other names for ${esc(s.name)} in Compass"></div><div class="pastels">${Object.entries(PASTELS).map(([n, c]) => `<button class="pst ${s.color === n ? 'on' : ''}" style="--p:${c}" data-a="subColor" data-id="${s.id}" data-c="${n}" aria-label="${n}"></button>`).join('')}</div><button class="iconbtn sm" data-a="delSub" data-id="${s.id}" aria-label="Remove ${esc(s.name)}">${ic('trash', 'sm')}</button></div>`).join('')}
    <button class="li" style="width:100%;color:var(--accent-ink);font-weight:600" data-a="addSub">${ic('plus', 'sm')}Add subject</button></div>

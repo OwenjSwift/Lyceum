@@ -32,7 +32,7 @@ function applyLook() {
 }
 
 /* ---------- shell ---------- */
-const navList = () => [...VIEWS, ['results', cxOn() ? 'Results' : 'Reports', cxOn() ? 'chart' : 'file'], ...(ME?.admin ? [['admin', 'Admin', 'gauge']] : [])];
+const navList = () => [['brief', 'Morning brief', 'sun'], ...VIEWS, ['compare', 'Compare', 'users'], ['results', cxOn() ? 'Results' : 'Reports', cxOn() ? 'chart' : 'file'], ...(ME?.admin ? [['admin', 'Admin', 'gauge']] : [])];
 function renderShell() {
   applyLook();
   const subs = sortedSubjects(), open = S.tasks.filter(t => !t.done).length, here = v => UI.view === v || (v === 'notes' && UI.view === 'notes');
@@ -318,7 +318,7 @@ function customiseHTML() {
   const L = LK(), st = S.settings;
   const presets = `<div class="presets">${PRESETS.map(([k, n, mode, acc, note]) => `<button class="preset ${curPreset() === k ? 'on' : ''}" data-a="setPreset" data-k="${k}" style="--pa:${acc};--pb:${presetBg(k, mode, acc)}" aria-pressed="${curPreset() === k}" aria-label="${n} theme"><span class="pv"><i class="pv-side"></i><i class="pv-bar"></i><i class="pv-line"></i><i class="pv-line s"></i></span><b>${NIC.tick}${n}</b><small>${note}</small></button>`).join('')}</div>`;
   const cards = st.home.filter(c => HOME_CARDS[c.k] && (c.k !== 'results' || cxOn()));
-  return `<section id="look"><h2>Colour theme<small>Sets light or dark and the accent colour. Your subjects keep their own pastels.</small></h2>${presets}</section>
+  return `<section id="look"><h2>Colour theme<small>Sets light or dark and the accent colour. Your subjects keep their own pastels.</small></h2>${presets}</section>${typeof iconsHTML === 'function' ? iconsHTML() : ''}
   <section><h2>Layout<small>Pick how each part looks. Everything else adjusts around it.</small></h2>
    <div class="cz"><b>Menu</b><p class="faint">On phones the tab bar at the bottom always stays.</p>${optRow('nav', [['side', 'Sidebar', 'Icons, folding subjects and your next class', THUMB.side], ['top', 'Top bar', 'A floating bar across the top', THUMB.top]])}</div>
    <div class="cz"><b>Home timetable</b>${optRow('home', [['panel', 'Today panel', 'Day tabs, a bar through the day, classes that open up', THUMB.panel], ['rail', 'Classic rail', 'One open timeline for today', THUMB.rail]])}</div>
@@ -362,32 +362,79 @@ Object.assign(A, {
   wnLook: () => { closeSheet(); UI.ptab = 'look'; setTimeout(() => go('prefs'), 120); },
 });
 
-/* ---------- What's new: shown once on each device after an update ---------- */
+/* ---------- What's new: a short tour, shown once on each device after an update ---------- */
 const WN_KEY = 'lyceum:seenVersion';
+const WN_SLIDES = [
+  { k: 'brief', icon: 'sun', tag: 'Morning brief', title: 'Your day, before you’ve left the house', body: 'Open Lyceum in the morning and it starts with a brief: your classes and rooms, any room changes or relief teachers, what’s due, tests coming up and what to pack. After school it gets tomorrow ready instead.' },
+  { k: 'holiday', icon: 'wave', tag: 'Holiday mode', title: 'Relax. Happy holidays', body: 'When school’s out the brief switches to holiday mode: a countdown to the first day back, your holiday homework and anything coming up after the break. It turns itself off when classes start again.' },
+  { k: 'icons', icon: 'grid', tag: 'App icons', title: 'Pick your own app icon', body: 'Nine icons, from Classic to Pastel and Mono. Find them in Settings, App customisation.' },
+  { k: 'themes', icon: 'spark', tag: 'Themes', title: 'Eight new colour themes', body: 'Sky, Mint, Peach and Sakura for light, Slate, Aurora, Cherry and Gold for dark. That makes 18 to choose from.' },
+  { k: 'siri', icon: 'mic', tag: 'Siri', title: '“Hey Siri, Lyceum brief”', body: 'Make a shortcut once and Siri reads your brief out loud. A second one adds homework by voice. The steps are in the brief’s settings.' },
+  { k: 'compare', icon: 'users', tag: 'Compare', title: 'Compare timetables with friends', body: 'Share your week with friends who use Lyceum and see the classes you have together and when you’re both free. Only class names, times and rooms are shared.' },
+];
+function wnPreview(k) {
+  const cl = [['#F2A7BB', 'English', '8:50', 'B12'], ['#B9AAF2', 'Chemistry', '9:50', 'Lab 3'], ['#9AD9BC', 'Maths Methods', '11:15', 'C12', 1], ['#9CC6F2', 'Business', '12:15', 'A21']];
+  switch (k) {
+    case 'brief': return `<div class="pv-brief"><span class="pv-pill">${ic('sun', 'sm')}Morning brief</span><b class="pv-h">Good morning</b><span class="pv-l"></span><span class="pv-l s"></span>
+      <div class="pv-alert">${ic('door', 'sm')}<span>Maths: <s>C04</s> → <b>C12</b></span></div>
+      ${cl.map(([c, n, t, r, mv], i) => `<div class="pv-row" style="--c:${c};--i:${i}"><span class="t">${t}</span><i></i><span class="n">${n}</span><span class="r ${mv ? 'mv' : ''}">${r}</span></div>`).join('')}</div>`;
+    case 'holiday': return `<div class="pv-hol"><div class="sun"></div><div class="sea"><i></i><i></i><i></i></div><div class="tx"><b>Relax. Happy holidays</b><span><em class="num">48</em> days until school</span></div></div>`;
+    case 'icons': return `<div class="pv-icons">${['classic', 'daylight', 'paper', 'pastel', 'forest', 'ocean', 'ember', 'rose', 'mono'].map((x, i) => `<img src="/icons/alt/${x}-180.png" alt="" style="--i:${i}">`).join('')}</div>`;
+    case 'themes': return `<div class="pv-themes"><div class="win"><i class="sd"></i><i class="bar"></i><i class="ln"></i><i class="ln s"></i><i class="ln"></i></div><div class="sw">${['#2f7fd8', '#13916b', '#d9622f', '#cf4f86', '#9fb3cc', '#2fd4c0', '#f2555a', '#e2b64a'].map((c, i) => `<i style="--c:${c};--i:${i}"></i>`).join('')}</div></div>`;
+    case 'siri': return `<div class="pv-siri"><span class="orb"><i></i><i></i><i></i></span><p class="q">“Hey Siri, Lyceum brief”</p><p class="a"><span>Good morning. You have 5 classes, starting with English at 8:50 in B12. Your Chemistry test is tomorrow.</span></p></div>`;
+    case 'compare': return `<div class="pv-cmp"><div class="hd"><span>You</span><span>Mia</span></div>${[[0, 1, '#F2A7BB', 'English', 1], [1, 0, '#B9AAF2', 'Chemistry'], [1, 1, '#C9C3BA', 'Physics'], [2, 1, '', 'Both free', 2], [3, 0, '#9AD9BC', 'Maths'], [3, 1, '#F5BF96', 'Biology'], [4, 1, '#9CC6F2', 'Business', 1]].map(([r, l, c, n, t], i) => `<div class="b ${t === 1 ? 'tg' : t === 2 ? 'fr' : l ? 'r' : 'l'}" style="--r:${r};--c:${c};--i:${i}">${n}${t === 1 ? `<small>${ic('users', 'sm')}Together</small>` : ''}</div>`).join('')}</div>`;
+  }
+  return '';
+}
+let WN = null;
 function whatsNew(force) {
   if (!force) { if (String(ls.get(WN_KEY, '')).startsWith(WN_VERSION)) return; ls.set(WN_KEY, APP_VERSION); }
-  const li = (icon, t, d) => `<li><span class="wn-i">${icon}</span><div><b>${t}</b><p>${d}</p></div></li>`;
-  openSheet(`<div class="wn">
-   <div class="wn-hero"><span class="wn-logo">${LOGO}</span><div><p class="eyebrow">Lyceum ${APP_VERSION}</p><h2>A new look, and it’s yours to change</h2></div><button class="iconbtn" data-a="closeSheet" aria-label="Close">${ic('x', 'sm')}</button></div>
-   <p class="muted">Lyceum has been redesigned from top to bottom. Everything you had is still here: your tasks, notes, timetable and results haven’t moved.</p>
-   <h3>What changed</h3><ul class="wn-l">
-    ${li(NIC.home, 'A Today panel on Home', 'Tabs for each school day, a bar that fills as the day goes on, and your classes in a timeline. Tap a class to see what’s due for it, or tap a slice of the bar to jump to that class.')}
-    ${li(NIC.panel, 'A new sidebar', 'Fold it down to icons with the button at the top, fold your subjects away, and see your next class at the bottom.')}
-    ${li(NIC.search, innerWidth >= 900 ? `Search with ${MODK}K` : 'Search everything', 'Find any task, note, exam or subject, or jump to a page. On a laptop, press ' + MODK + 'K from anywhere.')}
-    ${li(NIC.study, 'Pick your own timer length', 'In Study, choose Custom, then drag around the ring, use the slider or press + and −.')}
-    ${li(NIC.cal, 'A clearer calendar', 'Each day has its own box with tasks and exams written in, and the day you pick shows beside it.')}
-    ${li(NIC.check, 'Smoother everywhere', 'New fonts, calmer panels and icons that move when you point at them. Turn the motion down in Settings if you prefer.')}
-   </ul>
-   <h3>Make it yours</h3>
-   <p class="muted">Open <b>Settings</b>, then <b>App customisation</b>. Each choice changes the whole app at once:</p>
-   <ul class="wn-c"><li><b>Colour theme</b> Classic, Paper, Midnight, Lavender, Indigo, Forest, Ocean, Ember, Rose or Mono</li><li><b>Menu</b> the sidebar, or a bar across the top</li><li><b>Home timetable</b> the Today panel, or the classic rail</li><li><b>Calendar</b> the grid, or the classic dots</li><li><b>Headings and background</b> grotesk or serif, soft panels or plain</li><li><b>Home cards</b> show, hide, drag and resize them</li></ul>
-   <details class="wn-old"><summary>Earlier updates</summary><ul>
-    <li><b>2.6</b> Reports: upload your school report PDFs and Lyceum charts your behaviour, attendance, exams and learning tasks.</li>
-    <li><b>2.5</b> Compass is only read when you press Sync now, and friends use the Compass calendar link.</li>
-    <li><b>2.4</b> Results with charts for every subject, and a Home you can rearrange and resize.</li>
-   </ul></details>
-   <div class="sh-foot"><span class="grow"></span><button class="btn" data-a="closeSheet">Got it</button><button class="btn acc" data-a="wnLook">Customise now</button></div></div>`, true);
+  wnClose(true);
+  const el = document.createElement('div'); el.className = 'wn2'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', `What’s new in Lyceum ${APP_VERSION}`);
+  el.innerHTML = `<div class="wn2-scrim" data-a="wnClose"></div><div class="wn2-card">
+    <div class="wn2-stage">${WN_SLIDES.map((s, i) => `<div class="wn2-pv" data-i="${i}">${wnPreview(s.k)}</div>`).join('')}</div>
+    <div class="wn2-side">
+     <div class="wn2-top"><span class="wn2-ver"><span class="lg">${LOGO}</span>Lyceum ${APP_VERSION}</span><button class="iconbtn" data-a="wnClose" aria-label="Close">${ic('x', 'sm')}</button></div>
+     <div class="wn2-prog">${WN_SLIDES.map((s, i) => `<button data-a="wnGo" data-i="${i}" aria-label="${s.tag}"><i></i></button>`).join('')}</div>
+     <div class="wn2-txt" aria-live="polite"></div>
+     <ol class="wn2-list">${WN_SLIDES.map((s, i) => `<li><button data-a="wnGo" data-i="${i}">${ic(s.icon, 'sm')}<span>${s.tag}</span></button></li>`).join('')}</ol>
+     <div class="wn2-foot"><button class="btn ghost" data-a="wnStep" data-d="-1">Back</button><span class="grow"></span><button class="btn acc" data-a="wnStep" data-d="1" id="wnNext">Next</button></div>
+    </div></div>`;
+  document.body.append(el);
+  WN = { el, i: -1, t: 0, paused: false, raf: 0, last: performance.now() };
+  el.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') WN && (WN.paused = true); }, true);
+  el.querySelector('.wn2-card').addEventListener('mouseleave', () => WN && (WN.paused = false));
+  let x0 = null; const st = el.querySelector('.wn2-card');
+  st.addEventListener('touchstart', e => { x0 = e.touches[0].clientX; }, { passive: true });
+  st.addEventListener('touchend', e => { if (x0 == null) return; const dx = e.changedTouches[0].clientX - x0; x0 = null; if (Math.abs(dx) > 50) wnGo(WN.i + (dx < 0 ? 1 : -1)); }, { passive: true });
+  requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add('in')));
+  wnGo(0);
+  const DUR = 7000;
+  const loop = now => { if (!WN) return; const dt = now - WN.last; WN.last = now; if (!WN.paused && !document.hidden && !calmMotion()) { WN.t += dt; if (WN.t >= DUR) { if (WN.i < WN_SLIDES.length - 1) wnGo(WN.i + 1); else WN.t = DUR; } }
+    const f = el.querySelectorAll('.wn2-prog i')[WN.i]; if (f) f.style.transform = `scaleX(${calmMotion() ? 1 : Math.min(1, WN.t / DUR)})`; WN.raf = requestAnimationFrame(loop); };
+  WN.raf = requestAnimationFrame(loop);
 }
+function wnGo(i) {
+  if (!WN) return; i = Math.max(0, Math.min(WN_SLIDES.length - 1, i)); const prev = WN.i; if (i === prev) return; WN.i = i; WN.t = 0;
+  const s = WN_SLIDES[i], el = WN.el;
+  el.querySelectorAll('.wn2-pv').forEach((p, j) => { p.classList.toggle('on', j === i); p.classList.toggle('was', j === prev); if (j === i) { p.innerHTML = wnPreview(s.k); } });
+  el.querySelectorAll('.wn2-prog button').forEach((b, j) => { b.classList.toggle('done', j < i); b.classList.toggle('on', j === i); b.querySelector('i').style.transform = j < i ? 'scaleX(1)' : 'scaleX(0)'; });
+  el.querySelectorAll('.wn2-list button').forEach((b, j) => b.classList.toggle('on', j === i));
+  const tx = el.querySelector('.wn2-txt'); tx.style.setProperty('--d', prev > i ? -1 : 1); tx.classList.remove('in'); void tx.offsetWidth;
+  tx.innerHTML = `<p class="wn2-tag">${ic(s.icon, 'sm')}${s.tag}</p><h2>${s.title}</h2><p class="wn2-body">${s.body}</p>`; tx.classList.add('in');
+  el.querySelector('[data-d="-1"]').style.visibility = i ? 'visible' : 'hidden';
+  const nx = el.querySelector('#wnNext'); nx.textContent = i === WN_SLIDES.length - 1 ? 'Start using it' : 'Next';
+}
+function wnClose(instant) {
+  if (!WN) return; const { el, raf } = WN; WN = null; cancelAnimationFrame(raf);
+  if (instant) { el.remove(); return; } el.classList.remove('in'); setTimeout(() => el.remove(), 420);
+}
+Object.assign(A, {
+  wnGo: el => wnGo(+el.dataset.i),
+  wnStep: el => { if (!WN) return; const d = +el.dataset.d; if (d > 0 && WN.i === WN_SLIDES.length - 1) { wnClose(); if (UI.view !== 'brief') go('brief'); return; } wnGo(WN.i + d); },
+  wnClose: () => wnClose(),
+});
+document.addEventListener('keydown', e => { if (!WN) return; if (e.key === 'Escape') wnClose(); else if (e.key === 'ArrowRight') wnGo(WN.i + 1); else if (e.key === 'ArrowLeft') wnGo(WN.i - 1); });
 
 /* ---------- Study: a timer length you choose ---------- */
 const customLen = () => Math.max(5, Math.min(120, +ls.get('lyceum:customLen', 30) || 30));

@@ -173,7 +173,9 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => { 
 function boot() {
   applyTheme();
   const h = location.hash.slice(1);
-  UI.view = (VIEWS.some(v => v[0] === h) || h === 'prefs') ? h : (S.settings.startView || 'home');
+  UI.view = (VIEWS.some(v => v[0] === h) || ['prefs', 'brief', 'compare'].includes(h)) ? h : (S.settings.startView || 'home');
+  if (!h && typeof briefFirst === 'function' && briefFirst()) UI.view = 'brief';
+  if (typeof applyIcon === 'function') applyIcon();
   if (h) history.replaceState(null, '', location.pathname);
   render();
   if (S.settings.onboarded) setTimeout(() => { if (!$('.sheet')) whatsNew(false); }, 900);

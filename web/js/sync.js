@@ -29,6 +29,8 @@ function currentItems() {
   m.set('settings', { kind: 'settings', data: S.settings });
   m.set('cardstate', { kind: 'cardstate', data: S.cardstate });
   if (S.compass) m.set('compass', { kind: 'compass', data: S.compass });
+  if (S.brief) m.set('brief', { kind: 'brief', data: S.brief });
+  if (S.ttshare) m.set('ttshare', { kind: 'ttshare', data: S.ttshare });
   for (const [kind, coll] of Object.entries(COLL)) for (const it of S[coll]) m.set(it.id, { kind, data: it });
   return m;
 }
@@ -56,6 +58,7 @@ function applyRemote(row) {
   SYNCED[id] = json;
   if (row.kind === 'settings' || row.kind === 'cardstate') setSingleton(row.kind, row.data);
   else if (row.kind === 'compass') S.compass = row.data;
+  else if (row.kind === 'brief' || row.kind === 'ttshare') S[row.kind] = row.data;
   else { const coll = COLL[row.kind]; if (!coll) return false; const i = S[coll].findIndex(x => x.id === id); if (i >= 0) S[coll][i] = row.data; else S[coll].push(row.data); }
   return true;
 }
@@ -290,6 +293,7 @@ function reminderRows() {
     const d = at(K(addD(P(e.date), -1)));
     add(`e:${e.id}:${e.date}`, d, `${e.kind} tomorrow: ${e.title}`, `${sub(e.sub).name} · ${fmtT(e.time || '9:00')}`, '/#study');
   }
+  if (typeof briefReminderRows === 'function') briefReminderRows(add);
   return out.slice(0, 400);
 }
 function planDate(t) {

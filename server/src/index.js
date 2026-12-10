@@ -451,9 +451,45 @@ async function admin(req, env, url, sub, s) {
 /* ---------- router ---------- */
 // Compass terms: only the owner's account may store data from signing in to Compass; friends keep the calendar link only.
 const CX_OWNER_ONLY = ['tasks', 'events', 'att', 'attendance', 'teachers', 'classes', 'groups', 'shape', 'cats', 'school', 'name', 'lastErr', 'noPhotos'];
+/* ---------- Siri and Apple Shortcuts: the personal link (same secret as the Claude link) reads the morning brief or adds a task.
+   No cookies are involved, so the usual x-schoolify header check doesn't apply here. ---------- */
+const text = (body, status = 200) => new Response(body, { status, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'access-control-allow-origin': '*' } });
+async function siri(req, env, url, rest) {
+  const [token, what = ''] = rest.split('/');
+  const owner = token && token.length > 20 ? await env.DB.prepare('SELECT id,mcp_token FROM users WHERE mcp_token=?').bind(token).first() : null;
+  if (!owner || !sameText(token, owner.mcp_token)) return text('This Lyceum link has been replaced. Make a new shortcut from Settings in Lyceum.', 404);
+  const st = new Store(env, owner.id);
+  if (what === 'task') {
+    let b = {}; if (req.method === 'POST') { const raw = await req.text().catch(() => ''); try { b = JSON.parse(raw); } catch { b = { title: raw }; } }
+    const title = String(b.title || b.text || url.searchParams.get('title') || '').trim().slice(0, 200);
+    if (!title) return text('Say what the task is, then try again.', 400);
+    const due = /^\d{4}-\d{2}-\d{2}$/.test(String(b.due || '')) ? b.due : dayKey(Date.now() + 864e5);
+    const subs = await st.all('subject'), want = String(b.subject || url.searchParams.get('subject') || '').toLowerCase(), low = ' ' + title.toLowerCase() + ' ';
+    const words = x => [x.name, ...String(x.aliases || '').split(',')].map(w => w.trim().toLowerCase()).filter(w => w.length > 2);
+    const sb = subs.find(x => want && words(x).some(w => w === want || w.startsWith(want))) || subs.find(x => words(x).some(w => low.includes(' ' + w.split(' ')[0] + ' ') || low.includes(' ' + w + ' ')));
+    await st.put('task', { id: 't' + crypto.randomUUID().replace(/-/g, '').slice(0, 14), title, sub: sb?.id || '', type: 'Homework', due, plan: null, notes: '', done: false, created: Date.now(), updated: Date.now(), source: 'siri' });
+    await bump(env, owner.id, 'edits');
+    return text(`Added ${title}${sb ? ` for ${sb.name}` : ''}, due ${due === dayKey(Date.now() + 864e5) ? 'tomorrow' : due}.`);
+  }
+  const b = await st.one('brief'), when = url.searchParams.get('day') === 'tomorrow' ? dayKey(Date.now() + 864e5) : dayKey();
+  const line = b?.days?.[when];
+  if (line) return text(line);
+  return text(b?.holiday ? b.holiday : 'Open Lyceum once on your phone or laptop, then ask again. Your brief gets ready whenever Lyceum syncs.');
+}
+
+/* ---------- Timetable compare: friends who switched sharing on see each other's school week. You only see others if you share yours. ---------- */
+async function friendTimetables(env, uid) {
+  const mine = await env.DB.prepare("SELECT data FROM items WHERE uid=? AND id='ttshare' AND deleted=0").bind(uid).first();
+  let on = false; try { on = !!JSON.parse(mine?.data || '{}').on; } catch {}
+  if (!on) return json({ sharing: false, friends: [] });
+  const { results } = await env.DB.prepare("SELECT u.id, u.username, u.name, i.data FROM items i JOIN users u ON u.id=i.uid WHERE i.id='ttshare' AND i.deleted=0 AND i.uid<>? AND json_extract(i.data,'$.on')=1 LIMIT 80").bind(uid).all();
+  return json({ sharing: true, friends: results.map(r => { let d = {}; try { d = JSON.parse(r.data); } catch {} return { id: r.id, username: r.username, name: d.name || r.name || r.username, week: Array.isArray(d.week) ? d.week.slice(0, 80) : [], at: d.at || 0 }; }) });
+}
+
 async function api(req, env, url) {
   const path = url.pathname.replace(/^\/api\/?/, '');
   const m = req.method;
+  if (path.startsWith('siri/')) { if (m === 'OPTIONS') return new Response(null, { status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, POST', 'access-control-allow-headers': 'content-type' } }); return siri(req, env, url, path.slice(5)); }
   if (m !== 'GET' && m !== 'HEAD' && req.headers.get('x-schoolify') !== '1') return err('Bad request', 400);
   const ip = req.headers.get('cf-connecting-ip') || 'local';
 
@@ -570,6 +606,7 @@ async function api(req, env, url) {
   }
   if (path === 'ical' && m === 'POST') { const b = await req.json().catch(() => ({})); return fetchCalendar(b.url); }
   if (path === 'admin' || path.startsWith('admin/')) return admin(req, env, url, path.slice(6), s);
+  if (path === 'friends/timetables' && m === 'GET') return friendTimetables(env, uid);
   if (path === 'connector' && m === 'GET') {
     let token = (await userById(env, uid))?.mcp_token;
     const fresh = url.searchParams.get('new') === '1';
