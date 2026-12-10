@@ -27,8 +27,20 @@ function briefTarget() {
   return { k: tk, today: true, none: true };
 }
 // Holidays: no classes for a week or more (or switched on by hand). back = the first school day after, if the timetable knows it.
+// A Compass event like "Exempt - 2026 Y10 Formal Learning Completed" means classes are over for the year.
+const YEAR_DONE = /formal\s+learning\s+(is\s+)?complete|learning\s+completed|classes\s+(have\s+)?(finished|completed)/i;
+function yearDone() {
+  const now = Date.now();
+  return EVENTS.list.filter(e => YEAR_DONE.test(e.title || '') && e.start <= now && e.start > now - 150 * 864e5).sort((a, b) => b.start - a.start)[0] || null;
+}
 function holidayInfo() {
   const m = BF().holiday; if (m === 'off') return null;
+  const yd = yearDone();
+  if (yd) { // classes later this year don't count any more; school is back with the first class of next year
+    const y = new Date(yd.start).getFullYear(), nx = realClasses().filter(e => e.start >= today().getTime() && new Date(e.start).getFullYear() > y).sort((a, b) => a.start - b.start)[0];
+    const yr = (yd.title.match(/\b(?:Y|Yr|Year)\s?(\d{1,2})\b/i) || [])[1];
+    return { back: nx ? K(new Date(nx.start)) : null, done: yr ? `Year ${yr} classes are finished. ` : 'Classes are finished for the year. ' };
+  }
   const t0 = today().getTime(), nxt = realClasses().filter(e => e.start >= t0).sort((a, b) => a.start - b.start)[0];
   const back = nxt && diffD(new Date(nxt.start), today()) >= 3 ? K(new Date(nxt.start)) : null;
   if (m === 'on') return { back };
@@ -159,7 +171,7 @@ function holidayBrief(h) {
   const nm = S.settings.name?.trim(), ts = openTasks(), n = h.back ? diffD(P(h.back), today()) : null;
   const done = S.tasks.filter(t => t.done && t.doneAt && t.doneAt > Date.now() - 21 * 864e5).length;
   const mo = today().getMonth(), xmas = mo === 11 || mo === 0;
-  const lede = `${n ? `No school for <b>${n} days</b>, until ${fmtLong(P(h.back))}. ` : 'School’s out. '}${ts.length ? `You’ve got <b>${plural(ts.length, 'thing')}</b> to get done over the break, so do a little now and then and enjoy the rest.` : 'No holiday homework, so properly switch off.'}`;
+  const lede = `${h.done || ''}${n ? `No school for <b>${n} days</b>, until ${fmtLong(P(h.back))}. ` : 'School’s out. '}${ts.length ? `You’ve got <b>${plural(ts.length, 'thing')}</b> to get done over the break, so do a little now and then and enjoy the rest.` : 'No holiday homework, so properly switch off.'}`;
   return `<div class="bf hol">${briefHead(fmtLong(today()), `Relax${nm ? ', ' + esc(nm) : ''}. ${xmas ? 'Happy holidays' : 'Enjoy the break'}`, lede)}
    <section class="bf-hero bf-in" aria-hidden="true"><div class="sun"></div><div class="sea"><i></i><i></i><i></i></div>
     <div class="bf-hc"><span class="big num">${n ?? '∞'}</span><span>${n ? `day${n === 1 ? '' : 's'} until school` : 'days of holidays'}</span></div></section>
@@ -167,7 +179,7 @@ function holidayBrief(h) {
     <section class="card bf-card bf-in"><div class="card-h"><h2>Holiday homework</h2><button class="link" data-a="addTask">Add</button></div>
      ${ts.length ? `<div class="tlist">${ts.slice(0, 8).map(t => taskRow(t)).join('')}</div>${ts.length > 8 ? `<button class="link bf-edit" data-a="nav" data-v="tasks">See all ${ts.length}</button>` : ''}` : `<div class="bf-empty">${ic('sun')}<span>Nothing set. Enjoy it.</span></div>`}</section>
    </div><div class="bf-col">
-    ${examsHTML(60, 'Coming up after the break')}
+    ${examsHTML(60, h.done ? 'Coming up' : 'Coming up after the break')}
     <section class="card bf-card bf-in"><div class="card-h"><h2>Over the break</h2></div><div class="bf-stats">
      <div><b class="num">${ts.length}</b><small>to do</small></div><div><b class="num">${done}</b><small>done lately</small></div><div><b class="num">${S.sessions.filter(s => s.at > Date.now() - 14 * 864e5).reduce((a, s) => a + (s.min || 0), 0)}</b><small>min studied</small></div></div>
      <p class="muted bf-p">Holiday mode turns itself off when classes start again. ${BF().holiday === 'on' ? 'You switched it on by hand.' : ''}</p></section>
@@ -309,7 +321,7 @@ function iconsHTML() {
 /* ---------- keeping the brief, notification and shared timetable up to date ---------- */
 function briefItem() {
   const days = {}, h = holidayInfo();
-  for (let i = 0; i < 8; i++) { const k = K(addD(today(), i)); const cls = clsOn(k); days[k] = h && i === 0 ? holidayWords(h) : `Good morning. ${DOW[P(k).getDay()]}: ${briefWords(k, { base: k })}`; if (!cls.length && !h) days[k] = `${DOW[P(k).getDay()]}: no classes. ${briefWords(k, { short: true }).replace(/^No classes\. ?/, '') || 'Nothing due.'}`; }
+  for (let i = 0; i < 8; i++) { const k = K(addD(today(), i)); const cls = clsOn(k); days[k] = h && (i === 0 || h.done && (!h.back || k < h.back)) ? holidayWords(h) : `Good morning. ${DOW[P(k).getDay()]}: ${briefWords(k, { base: k })}`; if (!cls.length && !h) days[k] = `${DOW[P(k).getDay()]}: no classes. ${briefWords(k, { short: true }).replace(/^No classes\. ?/, '') || 'Nothing due.'}`; }
   return { id: 'brief', days, holiday: h ? holidayWords(h) : '' };
 }
 function briefReminderRows(add) {

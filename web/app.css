@@ -1850,3 +1850,12 @@ body.welcome-on .topbar,body.focus .topbar{display:none!important}
 @media (prefers-reduced-motion:reduce){.bf-in,.bf-strip i,.wn2-txt.in,.pv-row,.pv-icons img,.cb,.cmp-sum .card{animation:none!important}.wn2-pv{transition:opacity .2s}}
 :root.rm .bf-in,:root.rm .bf-strip i,:root.rm .cb{animation:none!important}
 @media (max-width:899px){ .vh .dsk{display:none} }
+
+/* 3.1.1: the top bar has more sections now, so only the open one shows its name */
+@media (min-width:900px){
+ .tnb{padding:0 12px;gap:7px}
+ .tnb:not(.on) span{display:none}
+ .tnb:not(.on):hover::after{content:attr(data-tip);position:absolute;left:50%;top:calc(100% + 10px);transform:translateX(-50%);padding:6px 10px;border-radius:8px;background:#1c1c22;color:#fff;font-size:13px;font-weight:500;white-space:nowrap;z-index:70;pointer-events:none;animation:tipDown .25s var(--ease)}
+}
+@media (max-width:1240px){.tnb.on span{display:none}.tnb:hover::after{content:attr(data-tip);position:absolute;left:50%;top:calc(100% + 10px);transform:translateX(-50%);padding:6px 10px;border-radius:8px;background:#1c1c22;color:#fff;font-size:13px;font-weight:500;white-space:nowrap;z-index:70;pointer-events:none;animation:tipDown .25s var(--ease)}}
+@keyframes tipDown{from{opacity:0;transform:translate(-50%,-4px)}}

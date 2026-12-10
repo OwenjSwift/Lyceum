@@ -82,7 +82,7 @@ function nowAndNext() {
 function tickUpNext() {
   const u = $('#upn'); if (!u) return;
   const { cur, next } = nowAndNext(), e = cur || next;
-  if (!e) { u.hidden = true; return; }
+  if (!e || (typeof yearDone === 'function' && BF().holiday !== 'off' && yearDone())) { u.hidden = true; return; }
   const now = Date.now(), live = e === cur, mins = Math.ceil(((live ? e.end : e.start) - now) / 6e4);
   const when = live ? `Now, until ${fmtT(hm(new Date(e.end))).replace(' ', '')}` : diffD(new Date(e.start), today()) ? `${rel(K(new Date(e.start)))}, ${fmtT(hm(new Date(e.start)))}` : mins < 60 ? `In ${mins} min` : `Next at ${fmtT(hm(new Date(e.start)))}`;
   const p = live ? (now - e.start) / (e.end - e.start) : 0;
