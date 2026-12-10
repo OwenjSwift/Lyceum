@@ -1898,3 +1898,7 @@ body.welcome-on .topbar,body.focus .topbar{display:none!important}
 .cmp-ph .faint{font-size:13px}
 .cmp-mine .cg-h,.cmp-mine .cg-col{height:480px}
 .cmp-mine .cb{width:calc(100% - 4px);font-size:12.5px;padding:7px 9px}
+.wn2-rel{grid-column:1/-1;margin:8px 8px 2px;font-size:11.5px;font-weight:650;letter-spacing:.02em;color:var(--fg-3)}
+.wn2-rel:first-child{margin-top:0}
+.wn2-vv{margin-left:4px;padding:2px 7px;border-radius:999px;background:color-mix(in srgb,var(--accent) 14%,transparent);font-size:11px;font-weight:650}
+.wn2-prog.many{gap:3px}

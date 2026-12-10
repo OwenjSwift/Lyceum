@@ -372,6 +372,16 @@ const WN_SLIDES = [
   { k: 'siri', icon: 'mic', tag: 'Siri', title: '“Hey Siri, Lyceum brief”', body: 'Make a shortcut once and Siri reads your brief out loud. A second one adds homework by voice. The steps are in the brief’s settings.' },
   { k: 'compare', icon: 'users', tag: 'Compare', title: 'Compare timetables with friends', body: 'Share your week with friends who use Lyceum and see the classes you have together and when you’re both free. Only class names, times and rooms are shared.' },
 ];
+// Every release that has a tour. If someone skips a release (their device was asleep through 3.2, say),
+// they get the tours of everything they missed, one after the other, oldest first.
+const WN_RELEASES = [{ v: '3.1', slides: WN_SLIDES }];
+const wnV = x => (String(x).match(/\d+/g) || []).slice(0, 2).map(Number);
+const wnNewer = (a, b) => { const [x, y] = [wnV(a), wnV(b)]; return (x[0] || 0) - (y[0] || 0) || (x[1] || 0) - (y[1] || 0); };
+function wnPending() {
+  const seen = ls.get(WN_KEY, ''), last = WN_RELEASES[WN_RELEASES.length - 1];
+  if (!seen) return wnNewer(last.v, WN_VERSION) >= 0 ? [last] : [];
+  return WN_RELEASES.filter(r => wnNewer(r.v, seen) > 0);
+}
 function wnPreview(k) {
   const cl = [['#F2A7BB', 'English', '8:50', 'B12'], ['#B9AAF2', 'Chemistry', '9:50', 'Lab 3'], ['#9AD9BC', 'Maths Methods', '11:15', 'C12', 1], ['#9CC6F2', 'Business', '12:15', 'A21']];
   switch (k) {
@@ -388,20 +398,23 @@ function wnPreview(k) {
 }
 let WN = null;
 function whatsNew(force) {
-  if (!force) { if (String(ls.get(WN_KEY, '')).startsWith(WN_VERSION)) return; ls.set(WN_KEY, APP_VERSION); }
+  const rel = force ? WN_RELEASES.slice(-1) : wnPending();
+  if (!rel.length) return;
+  if (!force) ls.set(WN_KEY, APP_VERSION);
+  const multi = rel.length > 1, L = rel.flatMap(r => r.slides.map(x => Object.assign({ v: r.v }, x)));
   wnClose(true);
-  const el = document.createElement('div'); el.className = 'wn2'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', `What’s new in Lyceum ${APP_VERSION}`);
+  const el = document.createElement('div'); el.className = 'wn2'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', multi ? `What’s new since Lyceum ${rel[0].v}` : `What’s new in Lyceum ${APP_VERSION}`);
   el.innerHTML = `<div class="wn2-scrim" data-a="wnClose"></div><div class="wn2-card">
-    <div class="wn2-stage">${WN_SLIDES.map((s, i) => `<div class="wn2-pv" data-i="${i}">${wnPreview(s.k)}</div>`).join('')}</div>
+    <div class="wn2-stage">${L.map((s, i) => `<div class="wn2-pv" data-i="${i}">${wnPreview(s.k)}</div>`).join('')}</div>
     <div class="wn2-side">
-     <div class="wn2-top"><span class="wn2-ver"><span class="lg">${LOGO}</span>Lyceum ${APP_VERSION}</span><button class="iconbtn" data-a="wnClose" aria-label="Close">${ic('x', 'sm')}</button></div>
-     <div class="wn2-prog">${WN_SLIDES.map((s, i) => `<button data-a="wnGo" data-i="${i}" aria-label="${s.tag}"><i></i></button>`).join('')}</div>
+     <div class="wn2-top"><span class="wn2-ver"><span class="lg">${LOGO}</span>${multi ? `What’s new in ${rel.map(r => r.v).join(' and ').replace(/ and (?=.* and )/g, ', ')}` : `Lyceum ${APP_VERSION}`}</span><button class="iconbtn" data-a="wnClose" aria-label="Close">${ic('x', 'sm')}</button></div>
+     <div class="wn2-prog ${L.length > 8 ? 'many' : ''}">${L.map((s, i) => `<button data-a="wnGo" data-i="${i}" aria-label="${s.tag}"><i></i></button>`).join('')}</div>
      <div class="wn2-txt" aria-live="polite"></div>
-     <ol class="wn2-list">${WN_SLIDES.map((s, i) => `<li><button data-a="wnGo" data-i="${i}">${ic(s.icon, 'sm')}<span>${s.tag}</span></button></li>`).join('')}</ol>
+     <ol class="wn2-list ${multi ? 'multi' : ''}">${L.map((s, i) => `${multi && (!i || L[i - 1].v !== s.v) ? `<li class="wn2-rel">Lyceum ${s.v}</li>` : ''}<li><button data-a="wnGo" data-i="${i}">${ic(s.icon, 'sm')}<span>${s.tag}</span></button></li>`).join('')}</ol>
      <div class="wn2-foot"><button class="btn ghost" data-a="wnStep" data-d="-1">Back</button><span class="grow"></span><button class="btn acc" data-a="wnStep" data-d="1" id="wnNext">Next</button></div>
     </div></div>`;
   document.body.append(el);
-  WN = { el, i: -1, t: 0, paused: false, raf: 0, last: performance.now() };
+  WN = { el, L, multi, i: -1, t: 0, paused: false, raf: 0, last: performance.now() };
   el.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') WN && (WN.paused = true); }, true);
   el.querySelector('.wn2-card').addEventListener('mouseleave', () => WN && (WN.paused = false));
   let x0 = null; const st = el.querySelector('.wn2-card');
@@ -410,20 +423,20 @@ function whatsNew(force) {
   requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add('in')));
   wnGo(0);
   const DUR = 7000;
-  const loop = now => { if (!WN) return; const dt = now - WN.last; WN.last = now; if (!WN.paused && !document.hidden && !calmMotion()) { WN.t += dt; if (WN.t >= DUR) { if (WN.i < WN_SLIDES.length - 1) wnGo(WN.i + 1); else WN.t = DUR; } }
+  const loop = now => { if (!WN) return; const dt = now - WN.last; WN.last = now; if (!WN.paused && !document.hidden && !calmMotion()) { WN.t += dt; if (WN.t >= DUR) { if (WN.i < WN.L.length - 1) wnGo(WN.i + 1); else WN.t = DUR; } }
     const f = el.querySelectorAll('.wn2-prog i')[WN.i]; if (f) f.style.transform = `scaleX(${calmMotion() ? 1 : Math.min(1, WN.t / DUR)})`; WN.raf = requestAnimationFrame(loop); };
   WN.raf = requestAnimationFrame(loop);
 }
 function wnGo(i) {
-  if (!WN) return; i = Math.max(0, Math.min(WN_SLIDES.length - 1, i)); const prev = WN.i; if (i === prev) return; WN.i = i; WN.t = 0;
-  const s = WN_SLIDES[i], el = WN.el;
+  if (!WN) return; i = Math.max(0, Math.min(WN.L.length - 1, i)); const prev = WN.i; if (i === prev) return; WN.i = i; WN.t = 0;
+  const s = WN.L[i], el = WN.el;
   el.querySelectorAll('.wn2-pv').forEach((p, j) => { p.classList.toggle('on', j === i); p.classList.toggle('was', j === prev); if (j === i) { p.innerHTML = wnPreview(s.k); } });
   el.querySelectorAll('.wn2-prog button').forEach((b, j) => { b.classList.toggle('done', j < i); b.classList.toggle('on', j === i); b.querySelector('i').style.transform = j < i ? 'scaleX(1)' : 'scaleX(0)'; });
   el.querySelectorAll('.wn2-list button').forEach((b, j) => b.classList.toggle('on', j === i));
   const tx = el.querySelector('.wn2-txt'); tx.style.setProperty('--d', prev > i ? -1 : 1); tx.classList.remove('in'); void tx.offsetWidth;
-  tx.innerHTML = `<p class="wn2-tag">${ic(s.icon, 'sm')}${s.tag}</p><h2>${s.title}</h2><p class="wn2-body">${s.body}</p>`; tx.classList.add('in');
+  tx.innerHTML = `<p class="wn2-tag">${ic(s.icon, 'sm')}${s.tag}${WN.multi ? `<span class="wn2-vv">${s.v}</span>` : ''}</p><h2>${s.title}</h2><p class="wn2-body">${s.body}</p>`; tx.classList.add('in');
   el.querySelector('[data-d="-1"]').style.visibility = i ? 'visible' : 'hidden';
-  const nx = el.querySelector('#wnNext'); nx.textContent = i === WN_SLIDES.length - 1 ? 'Start using it' : 'Next';
+  const nx = el.querySelector('#wnNext'); nx.textContent = i === WN.L.length - 1 ? 'Start using it' : 'Next';
 }
 function wnClose(instant) {
   if (!WN) return; const { el, raf } = WN; WN = null; cancelAnimationFrame(raf);
@@ -431,7 +444,7 @@ function wnClose(instant) {
 }
 Object.assign(A, {
   wnGo: el => wnGo(+el.dataset.i),
-  wnStep: el => { if (!WN) return; const d = +el.dataset.d; if (d > 0 && WN.i === WN_SLIDES.length - 1) { wnClose(); if (UI.view !== 'brief') go('brief'); return; } wnGo(WN.i + d); },
+  wnStep: el => { if (!WN) return; const d = +el.dataset.d; if (d > 0 && WN.i === WN.L.length - 1) { wnClose(); if (UI.view !== 'brief') go('brief'); return; } wnGo(WN.i + d); },
   wnClose: () => wnClose(),
 });
 document.addEventListener('keydown', e => { if (!WN) return; if (e.key === 'Escape') wnClose(); else if (e.key === 'ArrowRight') wnGo(WN.i + 1); else if (e.key === 'ArrowLeft') wnGo(WN.i - 1); });
