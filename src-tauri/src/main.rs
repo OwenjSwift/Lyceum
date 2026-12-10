@@ -140,6 +140,20 @@ async fn check_for_update(app: AppHandle) {
 // App icon chosen in Lyceum's Settings > Customise. The page asks for it on every launch, so the Dock
 // (macOS) or the window and taskbar icon (Windows, Linux) matches while Lyceum is open. "classic" puts the
 // app's own icon back. When Lyceum isn't running, the Dock shows the app's own icon, as macOS always does.
+// On a Mac the Dock shows the picture as it is, so these follow Apple's icon shape: a rounded square with
+// a little space and a soft shadow around it, like every other app (made from web/icons/alt).
+#[cfg(target_os = "macos")]
+const APP_ICONS: &[(&str, &[u8])] = &[
+    ("daylight", include_bytes!("../icons/dock/daylight.png")),
+    ("paper", include_bytes!("../icons/dock/paper.png")),
+    ("pastel", include_bytes!("../icons/dock/pastel.png")),
+    ("forest", include_bytes!("../icons/dock/forest.png")),
+    ("ocean", include_bytes!("../icons/dock/ocean.png")),
+    ("ember", include_bytes!("../icons/dock/ember.png")),
+    ("rose", include_bytes!("../icons/dock/rose.png")),
+    ("mono", include_bytes!("../icons/dock/mono.png")),
+];
+#[cfg(not(target_os = "macos"))]
 const APP_ICONS: &[(&str, &[u8])] = &[
     ("daylight", include_bytes!("../../web/icons/alt/daylight-512.png")),
     ("paper", include_bytes!("../../web/icons/alt/paper-512.png")),

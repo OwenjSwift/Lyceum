@@ -1,6 +1,6 @@
 [package]
 name = "lyceum"
-version = "1.4.0"
+version = "1.4.1"
 description = "Lyceum, a free school organiser with Compass sync"
 authors = ["Swifty"]
 edition = "2021"
