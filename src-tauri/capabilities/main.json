@@ -1,13 +1,14 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "The Lyceum app window: listen for Compass data, start a Compass sync, restart after an update, open links in the browser.",
+  "description": "The Lyceum app window: listen for Compass data, start a Compass sync, restart after an update, match the Dock or taskbar icon to the chosen app icon, open links in the browser.",
   "windows": ["main"],
   "remote": { "urls": ["https://mylyceum.pages.dev/*", "https://schoolify.pages.dev/*"] },
   "permissions": [
     "core:event:default",
     "allow-compass-sync",
     "allow-restart-app",
+    "allow-set-app-icon",
     {
       "identifier": "opener:allow-open-url",
       "allow": [{ "url": "https://*" }, { "url": "http://*" }, { "url": "mailto:*" }]

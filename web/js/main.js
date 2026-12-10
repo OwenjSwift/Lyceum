@@ -1,9 +1,9 @@
 'use strict';
 /* Actions and start-up. */
 const A = {
-  nav: el => { const sc = el.dataset.scroll; go(el.dataset.v); if (sc) setTimeout(() => document.getElementById(sc)?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 160); },
+  nav: el => { const sc = el.dataset.scroll; if (sc && el.dataset.v === 'prefs') UI.ptab = sc === 'look' ? 'look' : 'general'; go(el.dataset.v); if (sc) setTimeout(() => document.getElementById(sc)?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 160); },
   fab: () => { if (UI.view === 'notes') { const sid = UI.notesSel?.sub || (UI.notesSel?.id && pageById(UI.notesSel.id)?.sub) || sortedSubjects()[0]?.id; if (!sid) { go('prefs'); return; } A.newPage({ dataset: { sub: sid, parent: UI.notesSel?.type === 'page' ? pageById(UI.notesSel.id)?.parent || '' : UI.notesSel?.type === 'box' ? UI.notesSel.id : '' } }); } else if (UI.view === 'study') examSheet(); else taskSheet(null, UI.view === 'calendar' ? UI.calSel : null); },
-  addTask: el => taskSheet(null, el.dataset.date),
+  addTask: el => taskSheet(null, el.dataset.date, el.dataset.sub),
   editTask: el => taskSheet(el.dataset.id),
   toggleTask: (el, e) => {
     e.stopPropagation(); const t = S.tasks.find(x => x.id === el.dataset.id); if (!t) return; t.done = !t.done; t.doneAt = t.done ? Date.now() : null; t.updated = Date.now(); save();
@@ -99,7 +99,7 @@ const A = {
   chime: el => { S.settings.chime = !S.settings.chime; el.classList.toggle('on', S.settings.chime); save(); },
   setTheme: el => { S.settings.theme = el.dataset.t; applyTheme(); save(); render(); },
   setAccent: el => { S.settings.accent = el.dataset.c; applyTheme(); save(); render(); },
-  setPreset: el => { S.settings.preset = el.dataset.k; applyTheme(); save(); $$('.preset').forEach(b => b.classList.toggle('on', b.dataset.k === el.dataset.k)); },
+  setPreset: (el, e) => { const k = el.dataset.k; if (curPreset() === k) return; lookSwap(e, () => { S.settings.preset = k; applyTheme(); save(); $$('.preset').forEach(b => { b.classList.toggle('on', b.dataset.k === k); b.setAttribute('aria-pressed', b.dataset.k === k); }); }); },
   setStart: el => { S.settings.startView = el.dataset.v; save(); render(); toast('Saved'); },
   subColor: el => { S.subjects.find(s => s.id === el.dataset.id).color = el.dataset.c; save(); render(); },
   addSub: () => { const used = new Set(S.subjects.map(s => s.color)); const c = Object.keys(PASTELS).find(x => !used.has(x)) || 'sage'; const id = 's' + uid(); S.subjects.push({ id, name: 'New subject', color: c, aliases: '', order: S.subjects.length }); save(); render(); setTimeout(() => { const i = $(`[data-subname="${id}"]`); i?.focus(); i?.select(); }, 60); },
@@ -173,9 +173,12 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => { 
 function boot() {
   applyTheme();
   const h = location.hash.slice(1);
-  UI.view = (VIEWS.some(v => v[0] === h) || h === 'prefs') ? h : (S.settings.startView || 'home');
+  UI.view = (VIEWS.some(v => v[0] === h) || ['prefs', 'brief', 'compare'].includes(h)) ? h : (S.settings.startView || 'home');
+  if (!h && typeof briefFirst === 'function' && briefFirst()) UI.view = 'brief';
+  if (typeof applyIcon === 'function') applyIcon();
   if (h) history.replaceState(null, '', location.pathname);
   render();
+  if (S.settings.onboarded) setTimeout(() => { if (!$('.sheet')) whatsNew(false); }, 900);
 }
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('/sw.js').catch(() => {});
@@ -184,6 +187,7 @@ if ('serviceWorker' in navigator) {
 let ME = null; // who is signed in: { uid, username, name, admin }
 (async () => {
   showLoading('Opening Lyceum');
+  if (document.readyState === 'loading') await new Promise(r => document.addEventListener('DOMContentLoaded', r, { once: true })); // every script is in before the first render
   let me = null;
   try { me = await api('me'); } catch {}
   if (me?.signedIn) { ls.set('schoolify:uid', me.uid); ME = me; await startSession({ id: userKey(me.uid) }); }

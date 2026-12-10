@@ -8,51 +8,51 @@ function saveUI() { ls.set('schoolify:ui', { view: UI.view, taskF: UI.taskF, not
 const PRESETS = [
   ['classic', 'Classic', 'system', '#3d7bfd', 'Follows your device'],
   ['paper', 'Paper', 'light', '#1c1b19', 'Warm white, black ink'],
+  ['lavender', 'Lavender', 'light', '#7a5fd6', 'Soft lilac, purple ink'],
+  ['midnight', 'Midnight', 'dark', '#7ea4ff', 'Deep navy, soft blue'],
   ['indigo', 'Indigo', 'dark', '#8b7cf6', 'Black with purple'],
   ['forest', 'Forest', 'dark', '#3fb57a', 'Black with green'],
   ['ocean', 'Ocean', 'dark', '#3ea2e0', 'Black with blue'],
   ['ember', 'Ember', 'dark', '#f08a4b', 'Black with orange'],
   ['rose', 'Rose', 'dark', '#ec6a9c', 'Black with pink'],
   ['mono', 'Mono', 'dark', '#e6e6e8', 'Black and white'],
+  ['sky', 'Sky', 'light', '#2f7fd8', 'Pale blue, bright ink'],
+  ['mint', 'Mint', 'light', '#13916b', 'Fresh green on white'],
+  ['peach', 'Peach', 'light', '#d9622f', 'Warm cream, orange ink'],
+  ['sakura', 'Sakura', 'light', '#cf4f86', 'Blossom pink'],
+  ['slate', 'Slate', 'dark', '#9fb3cc', 'Cool blue-grey'],
+  ['aurora', 'Aurora', 'dark', '#2fd4c0', 'Black with teal'],
+  ['cherry', 'Cherry', 'dark', '#f2555a', 'Black with red'],
+  ['gold', 'Gold', 'dark', '#e2b64a', 'Black with gold'],
 ];
+const LIGHT_TINT = { sky: '#f7f9fc', mint: '#f6faf8', peach: '#fbf7f2', sakura: '#fcf7f9' };
 const curPreset = () => S.settings.preset || 'classic';
-const presetBg = (k, mode, acc) => mode === 'dark' ? `color-mix(in srgb,${acc} 6%,#0a0a0b)` : mode === 'light' ? '#f5f3ee' : 'linear-gradient(135deg,#f6f6f4 50%,#0b0b0c 50%)';
+const presetBg = (k, mode, acc) => LIGHT_TINT[k] ? `color-mix(in srgb,${acc} 12%,${LIGHT_TINT[k]})` : k === 'midnight' ? '#0c1222' : k === 'lavender' ? '#f1edfa' : mode === 'dark' ? `color-mix(in srgb,${acc} 6%,#0a0a0b)` : mode === 'light' ? '#f5f3ee' : 'linear-gradient(135deg,#f2f1f6 50%,#08080b 50%)';
 function applyTheme() {
   const r = document.documentElement, [k, , mode, acc] = PRESETS.find(p => p[0] === curPreset()) || PRESETS[0];
   if (mode === 'system') r.removeAttribute('data-app-theme'); else r.setAttribute('data-app-theme', mode);
   r.dataset.preset = k;
   r.style.setProperty('--accent', acc);
   const tint = mode === 'dark' && k !== 'mono';
-  for (const [v, base, pct] of [['--bg', '#0a0a0b', 5], ['--surface', '#131315', 6], ['--surface-2', '#1c1c1f', 8], ['--side-bg', '#0e0e10', 6]]) { if (tint) r.style.setProperty(v, `color-mix(in srgb,${acc} ${pct}%,${base})`); else r.style.removeProperty(v); }
-  if (k === 'paper') { r.style.setProperty('--bg', '#f5f3ee'); r.style.setProperty('--side-bg', '#ece9e2'); r.style.setProperty('--surface-2', '#ebe8e1'); }
+  for (const v of ['--bg', '--surface', '--surface-2', '--side-bg', '--line-2']) r.style.removeProperty(v);
+  if (tint && k !== 'midnight') for (const [v, base, pct] of [['--bg', '#08080b', 5], ['--surface', '#131317', 6], ['--surface-2', '#1d1d22', 8], ['--side-bg', '#0e0e11', 6]]) r.style.setProperty(v, `color-mix(in srgb,${acc} ${pct}%,${base})`);
+  if (k === 'midnight') { r.style.setProperty('--bg', '#0a1020'); r.style.setProperty('--surface', '#111a2e'); r.style.setProperty('--surface-2', '#19233b'); r.style.setProperty('--side-bg', '#0d1427'); r.style.setProperty('--line-2', '#223050'); }
+  if (k === 'paper') { r.style.setProperty('--bg', '#f5f3ee'); r.style.setProperty('--side-bg', '#efece5'); r.style.setProperty('--surface-2', '#ebe8e1'); r.style.setProperty('--line-2', '#e2ded4'); }
+  if (k === 'lavender') { r.style.setProperty('--bg', '#f3f0fa'); r.style.setProperty('--side-bg', '#ede8f8'); r.style.setProperty('--surface-2', '#ece7f7'); r.style.setProperty('--line-2', '#e2dbf3'); }
+  if (LIGHT_TINT[k]) { const b = LIGHT_TINT[k]; r.style.setProperty('--bg', `color-mix(in srgb,${acc} 7%,${b})`); r.style.setProperty('--side-bg', `color-mix(in srgb,${acc} 10%,${b})`); r.style.setProperty('--surface-2', `color-mix(in srgb,${acc} 9%,#eeeef2)`); r.style.setProperty('--line-2', `color-mix(in srgb,${acc} 16%,#e4e4ea)`); }
+  if (k === 'slate') { r.style.setProperty('--bg', '#0e1217'); r.style.setProperty('--surface', '#161b22'); r.style.setProperty('--surface-2', '#1f2630'); r.style.setProperty('--side-bg', '#11161c'); r.style.setProperty('--line-2', '#27303b'); }
   r.style.setProperty('--on-accent', k === 'mono' ? '#111' : '#fff');
   r.style.setProperty('--accent-ink', mode === 'dark' ? `color-mix(in srgb,${acc} 80%,#fff)` : acc);
   const dark = mode === 'dark' || (mode === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
-  $('meta[name="theme-color"]')?.setAttribute('content', dark ? '#0a0a0b' : k === 'paper' ? '#f5f3ee' : '#f6f6f4');
+  $('meta[name="theme-color"]')?.setAttribute('content', k === 'midnight' ? '#0a1020' : dark ? '#08080b' : k === 'paper' ? '#f5f3ee' : k === 'lavender' ? '#f3f0fa' : k === 'slate' ? '#0e1217' : LIGHT_TINT[k] || '#f2f1f6');
+  if (typeof applyLook === 'function') applyLook();
 }
 
 /* ---------- shell ---------- */
 const VIEWS = [['home', 'Home', 'home'], ['calendar', 'Calendar', 'cal'], ['tasks', 'Tasks', 'check'], ['notes', 'Notes', 'note'], ['study', 'Study', 'study']];
-function renderShell() {
-  $('#side').innerHTML = `<span class="sglide" id="sglide" style="${moveGlide.last || 'opacity:0'}"></span><span class="shover" id="shover"></span><div class="brand"><i>${LOGO}</i>Lyceum<span class="syncdot" id="syncdot" aria-hidden="true"></span></div>
-   <button class="btn acc newtask" data-a="addTask">${ic('plus')}New task</button>
-   ${[...VIEWS, ['results', cxOn() ? 'Results' : 'Reports', cxOn() ? 'chart' : 'file']].map(([v, l, i]) => `<button class="snav ${UI.view === v ? 'on' : ''}" data-a="nav" data-v="${v}">${ic(i)}${l}</button>`).join('')}
-   <div class="side-label">Subjects</div>
-   ${sortedSubjects().map(s => `<button class="side-sub ${UI.view === 'class' && UI.cls === s.id ? 'on' : ''}" data-a="openClass" data-sub="${s.id}" style="${pv(s.id)}"><span class="dot"></span>${esc(s.name)}</button>`).join('') || `<button class="side-sub faint" data-a="nav" data-v="prefs">Add subjects in Settings</button>`}
-   <div class="grow"></div>
-   <button class="snav ${UI.view === 'prefs' ? 'on' : ''}" data-a="nav" data-v="prefs">${ic('prefs')}Settings</button>
-   <div class="side-foot"><span>© ${new Date().getFullYear()} Swifty</span><span>Lyceum</span></div>`;
-  $('#tabbar').innerHTML = `<div class="tabs glass"><span class="pill" id="pill" style="${movePill.last || ''}"></span>${VIEWS.map(([v, l, i]) => `<button class="tab ${UI.view === v ? 'on' : ''}" data-a="nav" data-v="${v}" aria-label="${l}">${ic(i)}<span>${l}</span></button>`).join('')}</div><button class="fab glass" data-a="fab" aria-label="Add">${ic('plus')}</button>`;
-  requestAnimationFrame(() => { movePill(); moveGlide(); }); updateSyncDot();
-}
-// The sidebar's highlight slides from the old section to the new one; a fainter one follows the mouse.
-function moveGlide() { const g = $('#sglide'), b = $('.side .snav.on, .side .side-sub.on'); if (!g) return; if (!b) { g.style.opacity = 0; return; } const st = `opacity:1;height:${b.offsetHeight}px;transform:translateY(${b.offsetTop}px)`; g.setAttribute('style', st); moveGlide.last = st; }
-(() => { const side = document.getElementById('side'); if (!side) return;
-  side.addEventListener('mouseover', e => { const h = $('#shover'), t = e.target.closest('.snav,.side-sub'); if (!h) return; if (!t) { h.classList.remove('on'); return; } h.style.height = t.offsetHeight + 'px'; h.style.transform = `translateY(${t.offsetTop}px)`; h.style.left = h.style.right = ''; h.classList.add('on'); });
-  side.addEventListener('mouseleave', () => $('#shover')?.classList.remove('on'));
-})();
+// renderShell, the sidebar and top bar live in look.js
 function movePill() { const pill = $('#pill'), b = $('.tab.on'); if (!pill) return; if (!b) { pill.style.opacity = 0; return; } pill.style.opacity = 1; pill.style.width = b.offsetWidth + 'px'; pill.style.transform = `translateX(${b.offsetLeft}px)`; movePill.last = `width:${b.offsetWidth}px;transform:translateX(${b.offsetLeft}px)`; }
-function header(title, eyebrow = '', acts = '') { return `<header class="vh"><div>${eyebrow ? `<p class="eyebrow">${eyebrow}</p>` : ''}<h1>${title}</h1></div><div class="vh-act">${acts}<button class="iconbtn phone-only" data-a="nav" data-v="prefs" aria-label="Settings">${ic('prefs', 'sm')}</button></div></header>`; }
+function header(title, eyebrow = '', acts = '') { return `<header class="vh"><div>${eyebrow ? `<p class="eyebrow">${eyebrow}</p>` : ''}<h1>${title}</h1></div><div class="vh-act">${acts}${UI.view !== 'brief' && UI.view !== 'prefs' ? `<button class="iconbtn phone-only" data-a="nav" data-v="brief" aria-label="Morning brief">${ic('sun', 'sm')}</button>` : ''}<button class="iconbtn phone-only" data-a="search" aria-label="Search">${ic('search', 'sm')}</button><button class="iconbtn phone-only" data-a="nav" data-v="prefs" aria-label="Settings">${ic('prefs', 'sm')}</button></div></header>`; }
 
 const after = {};
 function render() {
@@ -63,7 +63,7 @@ function render() {
   document.body.classList.toggle('focus', UI.view === 'notes' && !!UI.focus && UI.notesSel?.type === 'page' && !!pageById(UI.notesSel.id));
   renderShell();
   const m = $('#main');
-  const fn = { home: vHome, calendar: vCal, tasks: vTasks, notes: vNotes, study: vStudy, prefs: vPrefs, class: vClass, results: vResults }[UI.view] || vHome;
+  const fn = { brief: vBrief, compare: vCompare, home: vHome, calendar: vCal, tasks: vTasks, notes: vNotes, study: vStudy, prefs: vPrefs, class: vClass, results: vResults, admin: vAdmin }[UI.view] || vHome;
   m.innerHTML = `<div class="view${navAnim ? ' enter ' + navAnim : ''}${navStag ? ' stag' : ''}">${fn()}</div>`; navAnim = null; navStag = false;
   after[UI.view]?.();
   updIsland();
@@ -72,7 +72,7 @@ function go(v) { if (UI.view === v && v !== 'notes') { window.scrollTo({ top: 0,
 // Smooth page changes: the browser cross-fades old and new screens (View Transitions), or the new screen fades in where that isn't supported.
 let navAnim = null, navStag = false;
 function vt(kind, fn) {
-  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches || S.settings?.look?.motion === 'calm';
   if (calm || !document.startViewTransition || document.hidden) { navAnim = calm ? null : kind; fn(); return; }
   const r = document.documentElement; r.dataset.vt = kind;
   try { const t = document.startViewTransition(fn); t.finished.finally(() => { if (r.dataset.vt === kind) delete r.dataset.vt; }); }
@@ -177,7 +177,8 @@ function vCal() {
   const m = P(UI.calMonth), t = K(today());
   const first = weekStart(m); const lastOfMonth = new Date(m.getFullYear(), m.getMonth() + 1, 0);
   const weeks = Math.ceil((diffD(lastOfMonth, first) + 1) / 7);
-  let cells = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d => `<div class="mh">${d}</div>`).join('');
+  const heads = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d, i) => `<span class="mh${i > 4 ? ' wk' : ''}">${d}</span>`).join('');
+  let cells = '';
   for (let i = 0; i < weeks * 7; i++) {
     const d = addD(first, i), k = K(d), out = d.getMonth() !== m.getMonth(), wk = d.getDay() % 6 === 0;
     const ex = examsOn(k), ts = tasksOn(k), ad = allDayOn(k), nc = classesOn(k).length;
@@ -188,8 +189,8 @@ function vCal() {
   }
   const sd = P(UI.calSel); const a = calAnim; calAnim = '';
   const eyebrow = S.settings.ical ? (EVENTS.at ? `Compass · updated ${ago(EVENTS.at)}` : 'Compass') : 'Add Compass in Settings';
-  return header('Calendar', eyebrow, `${S.settings.ical ? `<button class="iconbtn" data-a="syncCompass" aria-label="Update timetable">${ic('sync', 'sm')}</button>` : ''}<button class="iconbtn acc" data-a="addTask" data-date="${UI.calSel}" aria-label="Add task">${ic('plus', 'sm')}</button>`) +
-    `<div class="calwrap"><section class="card"><div class="calhead"><h2>${MON[m.getMonth()]} <span>${m.getFullYear()}</span></h2><div class="calnav"><button class="btn" data-a="calToday">Today</button><button class="iconbtn" data-a="calMove" data-n="-1" aria-label="Previous month">${ic('chevL', 'sm')}</button><button class="iconbtn" data-a="calMove" data-n="1" aria-label="Next month">${ic('chevR', 'sm')}</button></div></div><div class="mgrid ${a}" id="mgrid">${cells}</div></section>
+  return header('Calendar', eyebrow, `<button class="btn" data-a="nav" data-v="compare">${ic('users', 'sm')}Compare</button>${S.settings.ical ? `<button class="iconbtn" data-a="syncCompass" aria-label="Update timetable">${ic('sync', 'sm')}</button>` : ''}<button class="iconbtn acc" data-a="addTask" data-date="${UI.calSel}" aria-label="Add task">${ic('plus', 'sm')}</button>`) +
+    `<div class="calwrap cal-${(S.settings.look || {}).cal || 'grid'}"><section class="card calcard"><div class="calhead"><h2>${MON[m.getMonth()]} <span>${m.getFullYear()}</span></h2><div class="calnav"><button class="btn" data-a="calToday">Today</button><button class="iconbtn" data-a="calMove" data-n="-1" aria-label="Previous month">${ic('chevL', 'sm')}</button><button class="iconbtn" data-a="calMove" data-n="1" aria-label="Next month">${ic('chevR', 'sm')}</button></div></div><div class="mhs" aria-hidden="true">${heads}</div><div class="mgrid ${a}" id="mgrid">${cells}</div></section>
   <section class="card agenda"><div class="card-h"><div><p class="eyebrow">${rel(UI.calSel) === 'Today' ? 'Today' : rel(UI.calSel) === DOW[sd.getDay()] ? 'This week' : rel(UI.calSel)}</p><h3>${fmtLong(sd)}</h3></div><button class="btn" data-a="addTask" data-date="${UI.calSel}">${ic('plus')}Add</button></div>${agendaHTML(UI.calSel)}</section></div>`;
 }
 after.calendar = () => {
@@ -216,7 +217,23 @@ function vTasks() {
     if (!body) body = `<div class="empty">${ic('check')}<b>All caught up</b>Add homework or a task with the plus button.</div>`;
   }
   return header('Tasks', `${S.tasks.filter(x => !x.done).length} to do`, `<button class="iconbtn acc" data-a="addTask" aria-label="Add task">${ic('plus', 'sm')}</button>`) +
-    `<div style="margin-bottom:14px"><div class="seg"><button class="${UI.taskF === 'todo' ? 'on' : ''}" data-a="taskF" data-f="todo">To do</button><button class="${UI.taskF === 'done' ? 'on' : ''}" data-a="taskF" data-f="done">Done</button></div></div>${body}`;
+    `<div style="margin-bottom:14px"><div class="seg"><button class="${UI.taskF === 'todo' ? 'on' : ''}" data-a="taskF" data-f="todo">To do</button><button class="${UI.taskF === 'done' ? 'on' : ''}" data-a="taskF" data-f="done">Done</button></div></div><div class="tk-wrap"><div class="tk-main">${body}</div>${taskSide()}</div>`;
+}
+// Wide screens: an overview beside the list, so the page isn't half empty
+function taskSide() {
+  const t = today(), tk = K(t), open = S.tasks.filter(x => !x.done), wk = K(addD(t, -6));
+  const days = [...Array(7)].map((_, i) => { const d = addD(t, i), k = K(d); return { d, k, ts: open.filter(x => x.due === k) }; });
+  const max = Math.max(1, ...days.map(x => x.ts.length));
+  const subs = sortedSubjects().map(x => ({ x, n: open.filter(t => t.sub === x.id).length })).filter(x => x.n).sort((a, b) => b.n - a.n);
+  const smax = Math.max(1, ...subs.map(x => x.n));
+  const doneWk = S.tasks.filter(x => x.done && x.doneAt && K(new Date(x.doneAt)) >= wk).length, over = open.filter(x => x.due < tk).length;
+  const pct = doneWk + open.length ? Math.round(doneWk / (doneWk + open.length) * 100) : 100;
+  return `<aside class="tk-side">
+   <section class="card tk-week"><div class="card-h"><h2>Next 7 days</h2><span class="faint num">${plural(days.reduce((a, b) => a + b.ts.length, 0), 'task')}</span></div>
+    <div class="tkw">${days.map((x, i) => `<button class="tkd ${i ? '' : 'on'}" data-a="nav" data-v="calendar" title="${fmtLong(x.d)}: ${plural(x.ts.length, 'task')}"><small>${i ? DOW[x.d.getDay()].slice(0, 3) : 'Today'}</small><span class="tkb"><i style="height:${x.ts.length / max * 100}%">${x.ts.map(t => `<em style="${pv(t.sub)}"></em>`).join('')}</i></span><b class="num">${x.d.getDate()}</b></button>`).join('')}</div></section>
+   <section class="card tk-prog"><div class="tkr" style="--v:${pct}"><b class="num">${pct}%</b></div><div><h2>${doneWk ? `${plural(doneWk, 'task')} done this week` : 'Nothing ticked off this week yet'}</h2><p class="faint">${over ? `${plural(over, 'task')} overdue. ` : ''}${open.length ? `${open.length} still to do.` : 'All caught up.'}</p></div></section>
+   ${subs.length ? `<section class="card tk-subs"><div class="card-h"><h2>By subject</h2></div>${subs.map(({ x, n }) => `<button class="tks" data-a="openClass" data-sub="${x.id}" style="${pv(x.id)}"><span class="dot"></span><span class="nm">${esc(x.name)}</span><span class="tkbar"><i style="width:${n / smax * 100}%"></i></span><b class="num">${n}</b></button>`).join('')}</section>` : ''}
+  </aside>`;
 }
 function subjectChips(sel) {
   const list = sortedSubjects();
@@ -328,9 +345,10 @@ function vStudy() {
   const recent = S.sessions.slice().sort((a, b) => (b.at || 0) - (a.at || 0) || b.date.localeCompare(a.date)).slice(0, 4);
   return header('Study', ex[0] ? `${diffD(P(ex[0].date), today())} days until ${esc(ex[0].kind)}: ${esc(sub(ex[0].sub).name)}` : 'Focus timer, exams and revision') +
     `<div class="study"><section class="card timer span" style="${pv(t.sub)}">
-   <div class="chips modes">${Object.entries(MODES).map(([k, v]) => `<button class="opt ${t.mode === k ? 'on' : ''}" data-a="tMode" data-m="${k}">${v[0]}${v[1] ? ` <span style="opacity:.6;font-weight:500">${v[1]}/${v[2]}</span>` : ''}</button>`).join('')}</div>
-   <div class="ring ${t.phase === 'break' ? 'brk' : ''}" id="ring"><svg viewBox="0 0 120 120"><circle class="trk" cx="60" cy="60" r="52"/><circle class="prg" id="prg" cx="60" cy="60" r="52" stroke-dasharray="326.73" stroke-dashoffset="0"/></svg>
-   <div class="ring-c"><b id="tTime">${mmss(tNow())}</b><small id="tPhase">${t.mode === 'free' ? 'Stopwatch' : t.phase === 'focus' ? 'Focus' : 'Break'} · ${esc(sub(t.sub).name)}</small></div></div>
+   <div class="chips modes">${['pomo', 'deep', 'sprint', 'custom', 'free'].map(k => [k, MODES[k]]).map(([k, v]) => `<button class="opt ${t.mode === k ? 'on' : ''}" data-a="tMode" data-m="${k}">${v[0]}${k === 'custom' ? ` <span style="opacity:.6;font-weight:500">${v[1]} min</span>` : v[1] ? ` <span style="opacity:.6;font-weight:500">${v[1]}/${v[2]}</span>` : ''}</button>`).join('')}</div>
+   <div class="ring ${t.phase === 'break' ? 'brk' : ''} ${timerSetting() ? 'setting' : ''}" id="ring"${timerSetting() ? ` role="slider" tabindex="0" aria-label="Timer length" aria-valuemin="5" aria-valuemax="120" aria-valuenow="${customLen()}" aria-valuetext="${customLen()} minutes"` : ''}><svg viewBox="0 0 120 120"><circle class="trk" cx="60" cy="60" r="52"/><circle class="prg" id="prg" cx="60" cy="60" r="52" stroke-dasharray="326.73" stroke-dashoffset="0"/><circle class="knob" id="knob" r="6" cx="60" cy="8"/></svg>
+   <div class="ring-c"><b id="tTime">${mmss(tNow())}</b><small id="tPhase">${timerSetting() ? 'Drag the ring to set the length' : `${t.mode === 'free' ? 'Stopwatch' : t.phase === 'focus' ? 'Focus' : 'Break'} · ${esc(sub(t.sub).name)}`}</small></div></div>
+   <div class="cust ${timerSetting() ? 'on' : ''}" id="cust"><div><div class="ci"><button class="iconbtn" data-a="cstep" data-n="-5" aria-label="Five minutes shorter">${ic('minus', 'sm')}</button><input type="range" id="crange" min="5" max="120" step="5" value="${customLen()}" style="--f:${((customLen() - 5) / 115 * 100).toFixed(1)}%" aria-label="Timer length in minutes"><button class="iconbtn" data-a="cstep" data-n="5" aria-label="Five minutes longer">${ic('plus', 'sm')}</button><span class="cval num" id="cval">${customLen()} min</span></div></div></div>
    <div class="tctl"><button class="iconbtn" data-a="tReset" aria-label="Reset">${ic('reset', 'sm')}</button><button class="main" data-a="tGo" id="tGo" aria-label="Start or pause">${ic(t.running ? 'pause' : 'play')}</button><button class="iconbtn" data-a="tSkip" aria-label="${t.mode === 'free' ? 'Finish and log' : 'Skip'}">${ic('skip', 'sm')}</button></div>
    <div class="chips tsubs">${sortedSubjects().map(s => `<button class="opt sub ${t.sub === s.id ? 'on' : ''}" data-a="tSub" data-sub="${s.id}" style="${pv(s.id)}"><span class="dot"></span>${esc(s.name.split(' ')[0])}</button>`).join('')}</div>
    <div class="li" style="padding:14px 4px 0;min-height:0"><div class="lt" style="text-align:left"><b>Chime when a session ends</b><small>Breaks start on their own after each focus block.</small></div><button class="toggle ${S.settings.chime ? 'on' : ''}" data-a="chime" aria-label="Chime"></button></div>
@@ -340,7 +358,7 @@ function vStudy() {
   <section class="card"><div class="card-h"><h2>This week</h2><span class="muted num">${fmtDur(wk.total)}</span></div>${barsHTML(wk)}
    ${recent.length ? `<div class="ag-sec" style="margin-top:16px">Recent sessions</div>${recent.map(s => `<div class="exrow" style="${pv(s.sub)}"><span class="dot"></span><div class="tmain"><b style="font-size:14px">${esc(sub(s.sub).name)}</b></div><span class="muted num">${s.min} min · ${rel(s.date)}</span></div>`).join('')}` : ''}</section></div>`;
 }
-after.study = () => tick();
+after.study = () => { tick(); placeKnob(); };
 let audioCtx; function chime() { if (!S.settings.chime) return; try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); const now = audioCtx.currentTime;[659.25, 880, 1318.5].forEach((f, i) => { const o = audioCtx.createOscillator(), g = audioCtx.createGain(); o.type = 'sine'; o.frequency.value = f; g.gain.setValueAtTime(0, now + i * .14); g.gain.linearRampToValueAtTime(.18, now + i * .14 + .02); g.gain.exponentialRampToValueAtTime(.001, now + i * .14 + 1.2); o.connect(g).connect(audioCtx.destination); o.start(now + i * .14); o.stop(now + i * .14 + 1.3); }); } catch (e) {} }
 function logSession(min) { if (min < 1) return; S.sessions.push({ id: 's' + uid(), sub: T().sub, min: Math.round(min), date: K(today()), at: Date.now(), mode: T().mode }); save(); }
 function phaseDone(skipped) {
@@ -353,7 +371,7 @@ function tick() {
   if (!Sync.ready || !S.settings.onboarded) return;
   const t = T();
   if (t.running && t.mode !== 'free' && tNow() <= 0) return phaseDone(false);
-  const tt = $('#tTime'); if (tt) { tt.textContent = mmss(tNow()); const prg = $('#prg'); const frac = t.mode === 'free' ? ((tNow() % 3600) / 3600) : (1 - tNow() / tTotal()); prg.style.strokeDashoffset = (326.73 * (1 - frac)).toFixed(2); }
+  const tt = $('#tTime'); if (tt) { tt.textContent = mmss(tNow()); const prg = $('#prg'); const frac = timerSetting() ? customLen() / 120 : t.mode === 'free' ? ((tNow() % 3600) / 3600) : (1 - tNow() / tTotal()); prg.style.strokeDashoffset = (326.73 * (1 - frac)).toFixed(2); const rg = $('#ring'); if (rg && timerSetting()) { rg.setAttribute('aria-valuenow', customLen()); rg.setAttribute('aria-valuetext', customLen() + ' minutes'); } }
   $$('[data-timer]').forEach(x => x.textContent = mmss(tNow()));
   updIsland();
 }
@@ -381,20 +399,21 @@ function compassField(idp) {
 
 /* ---------- SETTINGS ---------- */
 function vPrefs() {
+  const tab = UI.ptab === 'general' ? 'general' : 'look';
+  return header('Settings', tab === 'look' ? 'Make it yours' : `Lyceum ${APP_VERSION}`) + `<div class="ptabs"><div class="seg ptab" role="group" aria-label="Settings sections"><span class="th"></span><button data-a="ptab" data-v="look" aria-pressed="${tab === 'look'}">${ic('spark', 'sm')}App customisation</button><button data-a="ptab" data-v="general" aria-pressed="${tab === 'general'}">${ic('prefs', 'sm')}Other settings</button></div></div><div class="set" id="pbody">${tab === 'look' ? customiseHTML() : generalHTML()}</div>`;
+}
+function generalHTML() {
   const st = S.settings;
-  const unl = unlinkedClassTitles();
   const R = st.reminders;
-  return header('Settings', 'Make it yours') + `<div class="set">
+  return `
   <section><h2>Account</h2><div class="list"><div class="li"><span class="avatar">${ic('user', 'sm')}</span><div class="lt">${esc(st.name || 'Your account')}<small id="syncline">${!navigator.onLine ? 'Offline. Changes sync when you’re back online.' : Sync.error ? 'Sync problem. Retrying soon.' : `Synced across your devices${Sync.lastOk ? ', ' + ago(Sync.lastOk) : ''}.`}</small></div></div>
    <div class="li"><div class="lt">Username<small>${esc(ME?.username ? '@' + ME.username : ls.get('schoolify:username', '') ? '@' + ls.get('schoolify:username', '') : 'Used to sign in')}</small></div></div>
    <div class="li"><div class="lt">Password</div><button class="btn" data-a="changePw">Change</button></div>
    <div class="li"><div class="lt">Sign out of this device</div><button class="btn danger" data-a="signOut">${ic('out')}Sign out</button></div></div></section>
-  ${ME?.admin ? `<section><h2>Friends</h2><div class="list"><div class="li"><span class="avatar">${ic('user', 'sm')}</span><div class="lt">Invite friends<small>Friends make their own free account with your invite code. They can’t see your things and you can’t see theirs.</small></div><button class="btn" data-a="inviteSheet">Invite</button></div></div></section>` : ''}
+  ${ME?.admin ? `<section><h2>Friends</h2><div class="list"><div class="li"><span class="avatar">${ic('user', 'sm')}</span><div class="lt">Invite friends<small>Friends make their own free account with your invite code. They can’t see your things and you can’t see theirs.</small></div><button class="btn" data-a="inviteSheet">Invite</button></div><div class="li"><span class="avatar">${ic('chart', 'sm')}</span><div class="lt">Admin<small>Everyone’s accounts, devices and how much Lyceum is being used. Only you can see it.</small></div><button class="btn" data-a="nav" data-v="admin">Open</button></div></div></section>` : ''}
   ${isStandalone() ? '' : `<section><h2>Install</h2><div class="list"><div class="li"><span class="avatar acc">${ic('phone', 'sm')}</span><div class="lt">Add Lyceum to your ${isIOS() ? 'Home Screen' : /Mac/.test(navigator.userAgent) ? 'Dock' : 'device'}<small>${isIOS() ? 'In Safari, tap the Share button, then Add to Home Screen.' : /Mac/.test(navigator.userAgent) ? 'In Safari, choose File, then Add to Dock. In Chrome, use the install icon in the address bar.' : 'Use your browser’s Install option.'} It then opens like an app and can send reminders.</small></div></div></div></section>`}
-  <section id="look"><h2>Look</h2><div class="presets">${PRESETS.map(([k, n, mode, acc, note]) => `<button class="preset ${curPreset() === k ? 'on' : ''}" data-a="setPreset" data-k="${k}" style="--pa:${acc};--pb:${presetBg(k, mode, acc)}" aria-label="${n} theme"><span class="pv"><i class="pv-side"></i><i class="pv-bar"></i><i class="pv-line"></i><i class="pv-line s"></i></span><b>${n}</b><small>${note}</small></button>`).join('')}</div></section>
   <section><h2>Home</h2><div class="list"><div class="li"><label class="lt" for="nm">Your name</label><input id="nm" class="subname" style="text-align:right;max-width:180px" value="${esc(st.name)}" placeholder="Optional"></div>
-   <div class="li"><div class="lt">Cards and sizes<small>${st.home.filter(c => c.on).map(c => `${HOME_CARDS[c.k][0]} (${c.size[0].toUpperCase()})`).join(', ') || 'None'}</small></div><button class="btn" data-a="homeEdit">Edit</button></div>
-   <div class="li" style="flex-wrap:wrap"><div class="lt">Open the app on</div><div class="seg">${[['home', 'Home'], ['calendar', 'Calendar'], ['tasks', 'Tasks']].map(([v, l]) => `<button class="${st.startView === v ? 'on' : ''}" data-a="setStart" data-v="${v}">${l}</button>`).join('')}</div></div></div></section>
+   <div class="li" style="flex-wrap:wrap"><div class="lt">Open the app on</div><div class="seg">${[['home', 'Home'], ['brief', 'Brief'], ['calendar', 'Calendar'], ['tasks', 'Tasks']].map(([v, l]) => `<button class="${st.startView === v ? 'on' : ''}" data-a="setStart" data-v="${v}">${l}</button>`).join('')}</div></div></div></section>
   <section id="compass"><h2>Compass timetable</h2><div class="list"><div class="pad">${compassField('cf')}</div></div></section>
   <section><h2>Subjects</h2><div class="list">${sortedSubjects().map(s => `<div class="li sub-li" style="${pv(s.id)}"><span class="dot" style="width:12px;height:12px"></span><div class="subcol"><input class="subname" data-subname="${s.id}" value="${esc(s.name)}" aria-label="Subject name"><input class="subalias" data-subalias="${s.id}" value="${esc(s.aliases || '')}" placeholder="Compass names, e.g. 12BUS" aria-label="Other names for ${esc(s.name)} in Compass"></div><div class="pastels">${Object.entries(PASTELS).map(([n, c]) => `<button class="pst ${s.color === n ? 'on' : ''}" style="--p:${c}" data-a="subColor" data-id="${s.id}" data-c="${n}" aria-label="${n}"></button>`).join('')}</div><button class="iconbtn sm" data-a="delSub" data-id="${s.id}" aria-label="Remove ${esc(s.name)}">${ic('trash', 'sm')}</button></div>`).join('')}
    <button class="li" style="width:100%;color:var(--accent-ink);font-weight:600" data-a="addSub">${ic('plus', 'sm')}Add subject</button></div>
@@ -408,9 +427,10 @@ function vPrefs() {
   ${compassDesktopSection()}
   ${notionSection()}
   <section><h2>Claude</h2><div class="list"><div class="li"><span style="color:var(--accent-ink)">${ic('spark')}</span><div class="lt">Connect Claude<small>Claude reads your notes and adds flashcards and quizzes, using your own Claude plan. No API key.</small></div><button class="btn acc" data-a="claudeSheet">Set up</button></div></div></section>
-  <p class="app-foot">Lyceum ${APP_VERSION} · © ${new Date().getFullYear()} Swifty</p></div>`;
+  <p class="app-foot">Lyceum ${APP_VERSION} · <button class="link" data-a="whatsNew">What’s new</button> · © ${new Date().getFullYear()} Swifty</p>`;
 }
 after.prefs = () => {
+  document.querySelectorAll('.seg .th').forEach(t => placeThumb(t.parentElement, false));
   $('#nm')?.addEventListener('input', debounce(e => { S.settings.name = e.target.value; save(); }, 400));
   $$('[data-subname]').forEach(i => i.addEventListener('change', e => { const s = S.subjects.find(x => x.id === i.dataset.subname); s.name = e.target.value.trim() || s.name; recolourEvents(); save(); renderShell(); }));
   $$('[data-subalias]').forEach(i => i.addEventListener('change', e => { const s = S.subjects.find(x => x.id === i.dataset.subalias); s.aliases = e.target.value.trim(); recolourEvents(); save(); render(); }));
@@ -506,7 +526,7 @@ function wNext() {
     for (const n of W.picks) if (!S.subjects.some(x => x.name === n)) { const c = keys.find(x => !used.has(x)) || keys[S.subjects.length % keys.length]; used.add(c); S.subjects.push({ id: 's' + uid(), name: n, color: c, aliases: '', order: S.subjects.length }); }
     W.picks = []; recolourEvents(); save();
   }
-  if (s === 'done') { S.settings.onboarded = true; save(); UI.view = 'home'; render(); return; }
+  if (s === 'done') { S.settings.onboarded = true; ls.set('lyceum:seenVersion', APP_VERSION); save(); UI.view = 'home'; render(); return; }
   W.step++; renderWelcome();
 }
 

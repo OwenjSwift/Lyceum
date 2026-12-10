@@ -15,6 +15,7 @@
     { "src": "/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ],
   "shortcuts": [
+    { "name": "Morning brief", "url": "/#brief" },
     { "name": "Tasks", "url": "/#tasks" },
     { "name": "Calendar", "url": "/#calendar" },
     { "name": "Study", "url": "/#study" }
