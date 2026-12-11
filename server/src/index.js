@@ -246,6 +246,125 @@ async function deleteFiles(env, page, uid) {
   return keys.length;
 }
 
+
+/* ---------- Google Drive: friends' note files go to their own Drive (drive.file scope: Lyceum only sees files it made).
+   The owner's account (uid 1) keeps using the site's file store. The OAuth client (id + secret) is set on the Admin page
+   and kept in config 'gdrive_app'; each person's refresh token is in config 'gdrive:<uid>'. Paths look like gd:<fileId>. ---------- */
+const GD_SCOPE = 'https://www.googleapis.com/auth/drive.file';
+const gdUses = uid => uid !== 1;
+const gdOrigin = env => env.GD_ORIGIN || 'https://mylyceum.pages.dev';
+async function gdApp(env) { try { const c = JSON.parse(await getConfig(env, 'gdrive_app') || 'null'); return c?.id && c?.secret ? c : null; } catch { return null; } }
+async function gdGet(env, uid) { try { return JSON.parse(await getConfig(env, 'gdrive:' + uid) || 'null'); } catch { return null; } }
+const gdSet = (env, uid, v) => v ? setConfig(env, 'gdrive:' + uid, JSON.stringify(v)) : env.DB.prepare('DELETE FROM config WHERE k=?').bind('gdrive:' + uid).run();
+const gdErr = (msg, code) => Object.assign(new Error(msg), { code });
+async function gdAccess(env, uid) { // a fresh access token for this person's Drive
+  const app = await gdApp(env), g = await gdGet(env, uid);
+  if (!app) throw gdErr('Google Drive isn’t set up on Lyceum yet.', 'drive_unset');
+  if (!g?.rt) throw gdErr('Connect Google Drive first.', 'drive_off');
+  if (g.broken) throw gdErr('Google Drive needs to be connected again.', 'drive_reconnect');
+  if (g.at && g.exp > Date.now() + 5 * 60e3) return { token: g.at, exp: g.exp, g };
+  const r = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ client_id: app.id, client_secret: app.secret, refresh_token: g.rt, grant_type: 'refresh_token' }) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok || !d.access_token) {
+    if (d.error === 'invalid_grant') { g.broken = true; g.at = null; await gdSet(env, uid, g); throw gdErr('Google Drive needs to be connected again.', 'drive_reconnect'); }
+    throw gdErr('Couldn’t reach Google Drive. Try again.', 'drive_down');
+  }
+  g.at = d.access_token; g.exp = Date.now() + (d.expires_in || 3600) * 1000; await gdSet(env, uid, g);
+  return { token: g.at, exp: g.exp, g };
+}
+async function gdFolder(env, uid, token, g, fresh) { // the "Lyceum" folder in their Drive, made on first use
+  if (g.folder && !fresh) return g.folder;
+  const r = await fetch('https://www.googleapis.com/drive/v3/files?fields=id', { method: 'POST', headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Lyceum', mimeType: 'application/vnd.google-apps.folder', description: 'Images and files from your Lyceum notes.' }) });
+  const d = await r.json().catch(() => ({}));
+  if (!d.id) throw gdErr('Couldn’t make the Lyceum folder in Google Drive.', 'drive_down');
+  g.folder = d.id; await gdSet(env, uid, g);
+  return d.id;
+}
+async function gdUpload(env, uid, buf, name, ct, page) { // used when the server copies a file in (Notion images)
+  const { token, g } = await gdAccess(env, uid);
+  const folder = await gdFolder(env, uid, token, g);
+  const meta = { name, parents: [folder], appProperties: { lyceumPage: page } };
+  const fd = new FormData();
+  fd.append('metadata', new Blob([JSON.stringify(meta)], { type: 'application/json' }));
+  fd.append('file', new Blob([buf], { type: ct }));
+  const r = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id', { method: 'POST', headers: { authorization: 'Bearer ' + token }, body: fd });
+  const d = await r.json().catch(() => ({}));
+  if (!d.id) throw gdErr('Couldn’t save to Google Drive.', 'drive_down');
+  return 'gd:' + d.id;
+}
+async function gdFetch(env, uid, path) { // a file's bytes, for Claude
+  const id = String(path).slice(3); if (!/^[\w-]{10,200}$/.test(id)) return null;
+  const { token } = await gdAccess(env, uid);
+  const r = await fetch(`https://www.googleapis.com/drive/v3/files/${id}?alt=media`, { headers: { authorization: 'Bearer ' + token } });
+  return r.ok ? r : null;
+}
+function gdPage(title, text, ok) {
+  return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · Lyceum</title><meta name="color-scheme" content="light dark">
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;background:#f2f1f6;color:#1c1b22}@media(prefers-color-scheme:dark){body{background:#0e0e12;color:#ececf1}.c{background:#1a1a20!important}}.c{max-width:380px;margin:24px;padding:32px 28px;border-radius:20px;background:#fff;text-align:center;box-shadow:0 10px 40px rgba(0,0,0,.08)}.i{width:48px;height:48px;border-radius:50%;display:grid;place-items:center;margin:0 auto 14px;background:${ok ? '#e5f4ea' : '#fbe9e7'};color:${ok ? '#2e7d4f' : '#b3261e'};font-size:24px}h1{font-size:20px;margin:0 0 8px}p{margin:0 0 18px;opacity:.75}a{display:inline-block;padding:10px 18px;border-radius:12px;background:#6b5bd6;color:#fff;text-decoration:none;font-weight:600}</style></head>
+<body><div class="c"><div class="i">${ok ? '✓' : '!'}</div><h1>${title}</h1><p>${text}</p><a href="/#prefs">Back to Lyceum</a></div>
+<script>try{new BroadcastChannel('lyceum-gdrive').postMessage(${ok ? '"connected"' : '"failed"'})}catch(e){}${ok ? 'setTimeout(function(){try{window.close()}catch(e){}},1200)' : ''}</script></body></html>`, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
+}
+async function gdrivePublic(req, env, url, sub) { // the sign-in steps run in a normal browser tab (in the desktop app, the system browser), so they use a one-time ticket instead of the session cookie
+  const app = await gdApp(env);
+  if (sub === 'start') {
+    const t = String(url.searchParams.get('t') || '');
+    let tk = null; try { tk = JSON.parse(await getConfig(env, 'gdt:' + t) || 'null'); } catch {}
+    if (!app || !tk || tk.exp < Date.now()) return gdPage('That link has expired', 'Go back to Lyceum and press Connect Google Drive again.', false);
+    const q = new URLSearchParams({ client_id: app.id, redirect_uri: gdOrigin(env) + '/api/gdrive/callback', response_type: 'code', scope: GD_SCOPE, access_type: 'offline', prompt: 'consent', state: t });
+    return new Response(null, { status: 302, headers: { location: 'https://accounts.google.com/o/oauth2/v2/auth?' + q, 'cache-control': 'no-store' } });
+  }
+  if (sub === 'callback') {
+    const t = String(url.searchParams.get('state') || '');
+    let tk = null; try { tk = JSON.parse(await getConfig(env, 'gdt:' + t) || 'null'); } catch {}
+    if (t) await env.DB.prepare('DELETE FROM config WHERE k=?').bind('gdt:' + t).run();
+    await env.DB.prepare("DELETE FROM config WHERE k LIKE 'gdt:%' AND json_extract(v,'$.exp')<?").bind(Date.now()).run().catch(() => {});
+    if (!app || !tk || tk.exp < Date.now()) return gdPage('That link has expired', 'Go back to Lyceum and press Connect Google Drive again.', false);
+    const e = url.searchParams.get('error');
+    if (e || !url.searchParams.get('code')) return gdPage('Google Drive wasn’t connected', e === 'access_denied' ? 'You cancelled on Google’s page. Go back to Lyceum and try again whenever you’re ready.' : 'Google didn’t finish signing in. Go back to Lyceum and try again.', false);
+    const r = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ code: url.searchParams.get('code'), client_id: app.id, client_secret: app.secret, redirect_uri: gdOrigin(env) + '/api/gdrive/callback', grant_type: 'authorization_code' }) });
+    const d = await r.json().catch(() => ({}));
+    if (!d.access_token) return gdPage('Google Drive wasn’t connected', 'Google said no. Go back to Lyceum and try again.', false);
+    if (!String(d.scope || '').includes(GD_SCOPE)) return gdPage('One more tick needed', 'On Google’s page, tick the box that lets Lyceum see and save the files it makes. Go back to Lyceum and connect again.', false);
+    const old = await gdGet(env, tk.uid);
+    if (!d.refresh_token && !old?.rt) return gdPage('Google Drive wasn’t connected', 'Google didn’t give Lyceum lasting access. Go back to Lyceum and try again.', false);
+    const g = { rt: d.refresh_token || old.rt, at: d.access_token, exp: Date.now() + (d.expires_in || 3600) * 1000, email: '', folder: old?.folder || null, since: Date.now() };
+    try { const a = await (await fetch('https://www.googleapis.com/drive/v3/about?fields=user(emailAddress,displayName)', { headers: { authorization: 'Bearer ' + d.access_token } })).json(); g.email = a?.user?.emailAddress || ''; } catch {}
+    if (g.folder) { const f = await fetch(`https://www.googleapis.com/drive/v3/files/${g.folder}?fields=id,trashed`, { headers: { authorization: 'Bearer ' + d.access_token } }).then(x => x.ok ? x.json() : null).catch(() => null); if (!f || f.trashed) g.folder = null; }
+    await gdSet(env, tk.uid, g);
+    try { await gdFolder(env, tk.uid, d.access_token, g); } catch {}
+    await logEvent(env, tk.uid, 'gdrive', 'connected');
+    return gdPage('Google Drive is connected', 'Images and files you add to your notes now go to a Lyceum folder in your Google Drive. You can close this tab and go back to Lyceum.', true);
+  }
+  return err('Not found', 404);
+}
+async function gdrive(req, env, url, sub, uid) {
+  const m = req.method;
+  if (sub === 'status' && m === 'GET') {
+    const app = await gdApp(env), g = await gdGet(env, uid);
+    return json({ ready: !!app, needed: !!app && gdUses(uid), connected: !!g?.rt && !g.broken, broken: !!g?.broken, email: g?.email || '' });
+  }
+  if (sub === 'ticket' && m === 'POST') {
+    if (!(await gdApp(env))) return err('Google Drive isn’t set up on Lyceum yet. Ask Swifty.', 409, { code: 'drive_unset' });
+    const t = randomToken(18);
+    await setConfig(env, 'gdt:' + t, JSON.stringify({ uid, exp: Date.now() + 15 * 60e3 }));
+    return json({ url: gdOrigin(env) + '/api/gdrive/start?t=' + t });
+  }
+  if (sub === 'token' && m === 'POST') {
+    try {
+      const a = await gdAccess(env, uid);
+      const folder = await gdFolder(env, uid, a.token, a.g, url.searchParams.get('fresh') === '1');
+      return json({ token: a.token, exp: a.exp, folder });
+    } catch (e) { return err(e.message, 409, { code: e.code || 'drive_down' }); }
+  }
+  if (sub === 'disconnect' && m === 'POST') {
+    const g = await gdGet(env, uid);
+    if (g?.rt) await fetch('https://oauth2.googleapis.com/revoke', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token: g.rt }) }).catch(() => {});
+    await gdSet(env, uid, null); await logEvent(env, uid, 'gdrive', 'disconnected');
+    return json({ connected: false });
+  }
+  return err('Not found', 404);
+}
+
 /* ---------- Notion (two-way sync runs in the app; the server only holds the key and forwards calls) ---------- */
 const NOTION_VERSION = '2026-03-11';
 const NOTION_PATH = /^(search|users\/me|pages|pages\/[0-9a-f-]{32,36}|blocks\/[0-9a-f-]{32,36}(\/children)?)(\?[\w=&%.-]*)?$/;
@@ -298,8 +417,9 @@ async function notion(req, env, url, sub, uid) {
     const r = await fetch(u.toString()); if (!r.ok) return err('Couldn’t copy that file from Notion.', 502);
     const buf = await r.arrayBuffer(); if (buf.byteLength > MAX_FILE) return err('Files can be up to 25 MB.', 413);
     const name = String(b.name || u.pathname.split('/').pop() || 'image').slice(0, 120);
-    const key = fileKey(uid, page, name);
     const ct = (r.headers.get('content-type') || 'application/octet-stream').split(';')[0].slice(0, 100);
+    if (gdUses(uid) && await gdApp(env)) { try { return json({ path: await gdUpload(env, uid, buf, name, ct, page) }); } catch (e) { return err(e.message, 409, { code: e.code || 'drive_down' }); } }
+    const key = fileKey(uid, page, name);
     await env.FILES.put(key, buf, { metadata: { ct, name, size: buf.byteLength } });
     return json({ path: key });
   }
@@ -314,6 +434,37 @@ class Store {
   async one(id) { const r = await this.env.DB.prepare('SELECT data FROM items WHERE uid=? AND id=? AND deleted=0').bind(this.uid, id).first(); return r ? JSON.parse(r.data) : null; }
   async put(kind, obj) { await upsertItems(this.env, this.uid, [{ id: obj.id, kind, data: obj, deleted: false }]); }
   async settings() { return (await this.one('settings')) ?? {}; }
+  async image(key) { // a note image as base64 for Claude; formats Claude reads, up to 4 MB
+    let value, ct;
+    if (String(key).startsWith('gd:')) { // in their Google Drive
+      const r = await gdFetch(this.env, this.uid, key).catch(() => null); if (!r) return null;
+      ct = (r.headers.get('content-type') || '').split(';')[0];
+      if (Number(r.headers.get('content-length') || 0) > 4 * 1024 * 1024) return null;
+      value = await r.arrayBuffer();
+    } else {
+      if (!ownsFile(this.uid, key)) return null;
+      const got = await this.env.FILES.getWithMetadata(key, { type: 'arrayBuffer' });
+      value = got.value; ct = got.metadata?.ct || '';
+    }
+    if (!value || !/^image\/(png|jpeg|gif|webp)$/.test(ct) || value.byteLength > 4 * 1024 * 1024) return null;
+    const u = new Uint8Array(value);
+    if (typeof u.toBase64 === 'function') return { data: u.toBase64(), mimeType: ct, bytes: u.length }; // native, fast
+    let bin = ''; for (let i = 0; i < u.length; i += 0x8000) bin += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
+    return { data: btoa(bin), mimeType: ct, bytes: u.length };
+  }
+}
+async function toolContent(st, r) { // a tool answers with text, or { text, images: [{ path, name, page }] }
+  if (typeof r === 'string') return [{ type: 'text', text: r }];
+  const content = [{ type: 'text', text: r.text }]; let budget = 6 * 1024 * 1024, shown = 0, skipped = 0;
+  for (const im of r.images) {
+    if (shown >= 8 || budget <= 0) { skipped++; continue; }
+    const got = await st.image(im.path).catch(() => null);
+    if (!got || got.bytes > budget) { skipped++; continue; }
+    budget -= got.bytes; shown++;
+    content.push({ type: 'text', text: `Image ${shown}: "${im.name}" from the page "${im.page}" (shown in the note as [File: ${im.name}])` }, { type: 'image', data: got.data, mimeType: got.mimeType });
+  }
+  if (skipped) content.push({ type: 'text', text: `${skipped} more image${skipped === 1 ? '' : 's'} not shown (too many, too large, or a format Claude can't read).` });
+  return content;
 }
 const rpc = (id, result) => ({ jsonrpc: '2.0', id, result });
 const rpcErr = (id, code, message) => ({ jsonrpc: '2.0', id, error: { code, message } });
@@ -334,7 +485,7 @@ async function mcpHandle(msg, st) {
     case 'resources/list': return rpc(id, { resources: [] });
     case 'prompts/list': return rpc(id, { prompts: [] });
     case 'tools/call': {
-      try { return rpc(id, { content: [{ type: 'text', text: await callTool(st, params?.name, params?.arguments || {}) }] }); }
+      try { return rpc(id, { content: await toolContent(st, await callTool(st, params?.name, params?.arguments || {})) }); }
       catch (e) { return rpc(id, { content: [{ type: 'text', text: String(e?.message || e) }], isError: true }); }
     }
   }
@@ -368,7 +519,7 @@ async function admin(req, env, url, sub, s) {
   const m = req.method;
   if (sub === '' && m === 'GET') {
     const since = dayKey(Date.now() - 59 * 864e5), DB = env.DB;
-    const [users, sess, kinds, sets, act, ev, push, rem, cxr, tot] = await DB.batch([
+    const [users, sess, kinds, sets, act, ev, push, rem, cxr, tot, gdr] = await DB.batch([
       DB.prepare('SELECT id,username,name,created,admin,notion_token IS NOT NULL AS notion,mcp_token IS NOT NULL AS claude FROM users ORDER BY id'),
       DB.prepare('SELECT uid,device,client,created,seen FROM sessions ORDER BY seen DESC LIMIT 400'),
       DB.prepare('SELECT uid,kind,COUNT(*) n,SUM(length(data)) bytes,MAX(updated) last FROM items WHERE deleted=0 GROUP BY uid,kind'),
@@ -379,9 +530,10 @@ async function admin(req, env, url, sub, s) {
       DB.prepare('SELECT uid,COUNT(*) n FROM reminders WHERE sent IS NULL GROUP BY uid'),
       DB.prepare("SELECT uid,COALESCE(json_array_length(data,'$.tasks'),0)>0 synced,json_extract(data,'$.at') at FROM items WHERE kind='compass' AND deleted=0"),
       DB.prepare('SELECT (SELECT COUNT(*) FROM items) items,(SELECT COUNT(*) FROM sessions) sessions,(SELECT COUNT(*) FROM push_subs) push,(SELECT COUNT(*) FROM reminders WHERE sent IS NULL) reminders,(SELECT COUNT(*) FROM reminders WHERE sent IS NOT NULL) sent'),
+      DB.prepare("SELECT CAST(substr(k,8) AS INTEGER) uid, json_extract(v,'$.broken') broken FROM config WHERE k LIKE 'gdrive:%'"),
     ]);
     const by = (rows, key = 'uid') => rows.results.reduce((o, r) => ((o[r[key]] ||= []).push(r), o), {});
-    const sB = by(sess), kB = by(kinds), setB = by(sets), pB = by(push), rB = by(rem), cB = by(cxr), aB = by(act);
+    const gB = by(gdr), sB = by(sess), kB = by(kinds), setB = by(sets), pB = by(push), rB = by(rem), cB = by(cxr), aB = by(act);
     const now = Date.now(), d7 = dayKey(now - 6 * 864e5), d30 = dayKey(now - 29 * 864e5);
     const list = users.results.map(u => {
       const dev = sB[u.id] || [], k = kB[u.id] || [], st = setB[u.id]?.[0] || {}, a = aB[u.id] || [];
@@ -390,7 +542,7 @@ async function admin(req, env, url, sub, s) {
         id: u.id, username: u.username, name: u.name || '', created: u.created, admin: !!u.admin,
         lastSeen: dev[0]?.seen || 0, devices: dev.slice(0, 12).map(d => ({ device: d.device, client: d.client, created: d.created, seen: d.seen })), deviceCount: dev.length,
         items: Object.fromEntries(k.map(r => [r.kind, r.n])), bytes: k.reduce((t, r) => t + (r.bytes || 0), 0), lastEdit: Math.max(0, ...k.map(r => r.last || 0)),
-        links: { compassCal: !!st.ical, compassSync: !!cB[u.id]?.[0]?.synced, notion: !!u.notion, claude: !!u.claude, push: pB[u.id]?.[0]?.n || 0 },
+        links: { compassCal: !!st.ical, compassSync: !!cB[u.id]?.[0]?.synced, notion: !!u.notion, claude: !!u.claude, push: pB[u.id]?.[0]?.n || 0, drive: gB[u.id] ? (gB[u.id][0].broken ? 'broken' : 'on') : '' },
         reminders: rB[u.id]?.[0]?.n || 0, theme: st.theme || 'system', nav: st.nav || 'side', onboarded: !!st.onboarded, tz: st.tz || '',
         week: { opens: sum(a, 'opens', d7), edits: sum(a, 'edits', d7), claude: sum(a, 'claude', d7), days: a.filter(r => r.day >= d7).length },
         month: { opens: sum(a, 'opens', d30), edits: sum(a, 'edits', d30), claude: sum(a, 'claude', d30), days: a.filter(r => r.day >= d30).length },
@@ -404,6 +556,21 @@ async function admin(req, env, url, sub, s) {
       activity: act.results,
       events: ev.results.map(e => ({ ...e, username: e.uid ? names[e.uid] || `#${e.uid}` : '' })),
     });
+  }
+  if (sub === 'gdrive' && m === 'GET') { const app = await gdApp(env); return json({ id: app?.id || '', set: !!app, redirect: gdOrigin(env) + '/api/gdrive/callback', origin: gdOrigin(env) }); }
+  if (sub === 'gdrive' && m === 'POST') {
+    const b = await req.json().catch(() => ({}));
+    if (b.clear) { await env.DB.prepare("DELETE FROM config WHERE k='gdrive_app'").run(); await logEvent(env, me.id, 'admin', 'removed the Google Drive setup'); return json({ set: false }); }
+    const id = String(b.id || '').trim(), secret = String(b.secret || '').trim();
+    if (!/^[\w-]+\.apps\.googleusercontent\.com$/.test(id)) return err('The Client ID ends in .apps.googleusercontent.com. Copy it again from Google Cloud.');
+    if (!/^[\w-]{15,100}$/.test(secret)) return err('That doesn’t look like a client secret (it usually starts with GOCSPX-).');
+    // check the pair with Google: a made-up refresh token gets "invalid_grant" when the id and secret are right, "invalid_client" when they're not
+    const r = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ client_id: id, client_secret: secret, refresh_token: 'lyceum-check', grant_type: 'refresh_token' }) });
+    const d = await r.json().catch(() => ({}));
+    if (d.error === 'invalid_client' || d.error === 'unauthorized_client') return err('Google didn’t accept that Client ID and secret. Copy both again from the same OAuth client.');
+    await setConfig(env, 'gdrive_app', JSON.stringify({ id, secret, at: Date.now() }));
+    await logEvent(env, me.id, 'admin', 'set up Google Drive');
+    return json({ set: true, id });
   }
   if (sub === 'files' && m === 'GET') { // attachments in KV, added up per account (a few list calls, so it's loaded on its own)
     const per = {}; let cursor, n = 0, pages = 0;
@@ -437,7 +604,7 @@ async function admin(req, env, url, sub, s) {
       if (u.id === me.id || u.admin) return err('Admin accounts can’t be deleted here.');
       if (String(b.confirm || '') !== u.username) return err('Type the username to confirm.');
       await env.DB.batch(['items', 'sessions', 'reminders', 'push_subs', 'activity'].map(t => env.DB.prepare(`DELETE FROM ${t} WHERE uid=?`).bind(u.id))
-        .concat(env.DB.prepare('DELETE FROM users WHERE id=?').bind(u.id)));
+        .concat(env.DB.prepare('DELETE FROM users WHERE id=?').bind(u.id), env.DB.prepare('DELETE FROM config WHERE k=?').bind('gdrive:' + u.id)));
       let gone = 0, cursor;
       do { const r = await env.FILES.list({ prefix: `u${u.id}/`, cursor, limit: 200 }); await Promise.all(r.keys.map(k => env.FILES.delete(k.name))); gone += r.keys.length; cursor = r.list_complete ? null : r.cursor; } while (cursor && gone < 600);
       await logEvent(env, me.id, 'admin', `deleted account ${u.username}`);
@@ -535,6 +702,7 @@ async function api(req, env, url) {
     await logEvent(env, u.id, 'login', deviceOf(req));
     return json({ ok: true, uid: u.id }, 200, { 'set-cookie': sessionCookie(await newSession(env, req, u.id)) });
   }
+  if ((path === 'gdrive/start' || path === 'gdrive/callback') && m === 'GET') return gdrivePublic(req, env, url, path.slice(7));
   if (path === 'cron' && m === 'POST') { // manual trigger for testing; the real one runs on a schedule
     if (!env.CRON_SECRET || !sameText(req.headers.get('x-cron') || '', env.CRON_SECRET)) return err('Not allowed', 403);
     return json(await sendDueReminders(env));
@@ -614,7 +782,8 @@ async function api(req, env, url) {
     return json({ url: token ? `${url.origin}/mcp/${token}` : '' });
   }
   if (path.startsWith('notion/')) return notion(req, env, url, path.slice(7), uid);
-  if (path === 'files' && m === 'PUT') return putFile(env, req, url, uid);
+  if (path === 'files' && m === 'PUT') { if (gdUses(uid) && await gdApp(env)) return err('Connect Google Drive to add files.', 409, { code: 'drive_off' }); return putFile(env, req, url, uid); }
+  if (path.startsWith('gdrive/')) return gdrive(req, env, url, path.slice(7), uid);
   if (path === 'files' && m === 'DELETE') return json({ removed: await deleteFiles(env, url.searchParams.get('page'), uid) });
   if (path.startsWith('files/') && m === 'GET') return getFile(env, decodeURIComponent(path.slice(6)), uid);
   return err('Not found', 404);

@@ -11,6 +11,7 @@ async function admLoad(quiet) {
   try {
     ADM.data = await api('admin');
     api('admin/files').then(f => { ADM.files = f; if (UI.view === 'admin') render(); }).catch(() => {});
+    api('admin/gdrive').then(g => { ADM.gd = g; if (UI.view === 'admin' && !isEditing()) render(); }).catch(() => {});
   } catch (e) { ADM.err = e.message || 'Couldn’t load the admin page.'; }
   ADM.loading = false;
   if (UI.view === 'admin') render();
@@ -46,7 +47,7 @@ function admChart() {
 
 function admUser(u) {
   const open = ADM.open === u.id, f = ADM.files?.per?.[u.id];
-  const tags = [u.admin && 'Admin', u.links.compassSync && 'Compass sync', u.links.compassCal && 'Compass calendar', u.links.notion && 'Notion', u.links.claude && 'Claude', u.links.push && 'Notifications', !u.onboarded && 'Not set up yet'].filter(Boolean);
+  const tags = [u.admin && 'Admin', u.links.compassSync && 'Compass sync', u.links.compassCal && 'Compass calendar', u.links.notion && 'Notion', u.links.drive === 'on' && 'Google Drive', u.links.drive === 'broken' && 'Drive needs reconnecting', !u.admin && ADM.gd?.set && !u.links.drive && 'No Google Drive', u.links.claude && 'Claude', u.links.push && 'Notifications', !u.onboarded && 'Not set up yet'].filter(Boolean);
   const head = `<button class="adm-uh" data-a="admOpen" data-id="${u.id}" aria-expanded="${open}">
     <span class="adm-av" style="--p:${admColour(u.id)}">${admInitial(u)}</span>
     <span class="adm-un"><b>${esc(u.name || u.username)}</b><small>@${esc(u.username)} · joined ${admDate(u.created)}</small></span>
@@ -71,7 +72,7 @@ function admUser(u) {
 
 const ADM_EV = {
   login: e => `Signed in${e.detail ? ' on ' + esc(e.detail) : ''}`, login_failed: e => e.detail ? 'Someone tried a username that doesn’t exist' : 'Wrong password', signup: () => 'Made an account', setup: () => 'Set up Lyceum',
-  logout: () => 'Signed out', password: () => 'Changed their password', invite_new: () => 'Made a new invite code', claude_link: () => 'Made a Claude link', admin: e => esc(e.detail), error: e => `Server error: ${esc(e.detail)}`,
+  logout: () => 'Signed out', password: () => 'Changed their password', invite_new: () => 'Made a new invite code', claude_link: () => 'Made a Claude link', admin: e => esc(e.detail), gdrive: e => e.detail === 'connected' ? 'Connected Google Drive' : 'Disconnected Google Drive', error: e => `Server error: ${esc(e.detail)}`,
 };
 function admLog() {
   const f = ADM.log, list = ADM.data.events.filter(e => f === 'all' || (f === 'signin' ? /^(login|login_failed|signup|setup|logout|password)$/.test(e.kind) : f === 'errors' ? e.kind === 'error' : e.kind === 'admin')).slice(0, 80);
@@ -101,19 +102,41 @@ function vAdmin() {
    <div class="adm-two">
     ${admLog()}
     <section class="card adm-sys"><div class="card-h"><h2>System</h2></div><div class="adm-kvs col">
-      <div class="adm-kv"><small>Database</small><b class="num">${d.totals.dbBytes ? fmtBytes(d.totals.dbBytes) : '—'}</b><span class="faint">of 5 GB free</span></div>
-      <div class="adm-kv"><small>Attached files</small><b class="num">${ADM.files ? `${ADM.files.files}${ADM.files.partial ? '+' : ''}` : '…'}</b><span class="faint">${ADM.files ? fmtBytes(Object.values(ADM.files.per).reduce((t, x) => t + x.bytes, 0)) : ''}</span></div>
+      <div class="adm-kv"><small>Notes and data</small><b class="num">${d.totals.dbBytes ? fmtBytes(d.totals.dbBytes) : '—'}</b><span class="faint">used of 5 GB</span></div>
+      <div class="adm-kv"><small>Images and files</small><b class="num">${ADM.files ? fmtBytes(Object.values(ADM.files.per).reduce((t, x) => t + x.bytes, 0)) : '…'}</b><span class="faint">${ADM.files ? `used of 1 GB, ${admPlural(ADM.files.files, 'file')}${ADM.files.partial ? '+' : ''}` : ''}</span></div>
       <div class="adm-kv"><small>Synced items</small><b class="num">${d.totals.items}</b><span class="faint">all accounts</span></div>
       <div class="adm-kv"><small>Reminders</small><b class="num">${d.totals.reminders}</b><span class="faint">waiting, ${d.totals.sent} sent</span></div>
       <div class="adm-kv"><small>Notification devices</small><b class="num">${d.totals.push}</b></div>
       <div class="adm-kv ${errs ? 'bad' : ''}"><small>Server errors</small><b class="num">${errs}</b><span class="faint">last 7 days</span></div>
       <div class="adm-kv"><small>Invite code</small><b class="num">${esc(d.invite)}</b></div>
     </div><p class="faint adm-small">Days are counted in Melbourne time. Activity history started on 6 Dec 2026, so older days are empty.</p></section>
-   </div>`;
+   </div>
+   ${admDrive()}`;
+}
+/* Google Drive setup: friends' images, files and reports are saved in their own Drive. Swifty makes a free Google Cloud OAuth client once and pastes it here. */
+function admDrive() {
+  const g = ADM.gd; if (!g) return '';
+  const n = ADM.data.users.filter(u => u.links.drive === 'on').length, friends = ADM.data.users.filter(u => !u.admin).length;
+  const copy = (v, l) => `<div class="adm-gdrow"><small>${l}</small><code>${esc(v)}</code><button class="btn sm" data-a="admCopy" data-v="${esc(v)}">${ic('copy', 'sm')}Copy</button></div>`;
+  return `<section class="card adm-gd" id="admGd"><div class="card-h"><h2>Google Drive for friends</h2>${g.set ? `<span class="chip">On · ${n} of ${friends} connected</span>` : `<span class="chip">Not set up</span>`}</div>
+    <p class="muted adm-small" style="margin-top:0">${g.set ? 'Friends save their images, files and reports in their own Google Drive. Your account keeps using Lyceum’s storage.' : 'Until this is set up, friends’ files keep going to Lyceum’s storage. Once it is, they’re asked to connect Google Drive and their files go there.'}</p>
+    ${copy(g.origin, 'Authorised JavaScript origin')}
+    ${copy(g.redirect, 'Authorised redirect URI')}
+    ${g.set ? `<div class="adm-gdrow"><small>Client ID</small><code>${esc(g.id)}</code><button class="btn sm danger" data-a="admGdClear">Remove</button></div>`
+      : `<div class="adm-gdform"><input id="gdId" class="inp" autocomplete="off" placeholder="Client ID (….apps.googleusercontent.com)" aria-label="Client ID"><input id="gdSecret" class="inp" type="password" autocomplete="off" placeholder="Client secret (GOCSPX-…)" aria-label="Client secret"><button class="btn acc" data-a="admGdSave">Save</button></div>`}
+  </section>`;
 }
 after.admin = () => { if (!ADM.data && !ADM.loading && !ADM.err) admLoad(true); };
 
 Object.assign(A, {
+  admCopy: el => { navigator.clipboard?.writeText(el.dataset.v).then(() => toast('Copied'), () => toast('Couldn’t copy')); },
+  admGdSave: async () => {
+    const id = $('#gdId')?.value.trim(), secret = $('#gdSecret')?.value.trim();
+    if (!id || !secret) { toast('Paste both the Client ID and the secret'); return; }
+    try { ADM.gd = { ...ADM.gd, ...(await api('admin/gdrive', { method: 'POST', body: { id, secret } })) }; render(); toast('Google Drive is on for friends'); } catch (e) { toast(e.message); }
+  },
+  admGdClear: () => openSheet(`<div class="sh-h"><h2>Turn off Google Drive?</h2><button class="iconbtn" data-a="closeSheet" aria-label="Close">${ic('x', 'sm')}</button></div><p class="muted">Friends’ new files go back to Lyceum’s storage, and images already in their Drive stop showing until you set it up again.</p><div class="sh-foot"><span class="grow"></span><button class="btn" data-a="closeSheet">Keep</button><button class="btn danger" data-a="admGdClearGo">Turn off</button></div>`),
+  admGdClearGo: async () => { closeSheet(); try { await api('admin/gdrive', { method: 'POST', body: { clear: true } }); ADM.gd = { ...ADM.gd, set: false, id: '' }; render(); } catch (e) { toast(e.message); } },
   admRefresh: () => { ADM.err = ''; admLoad(); },
   admMetric: el => { ADM.metric = el.dataset.v; render(); },
   admLogF: el => { ADM.log = el.dataset.v; render(); },

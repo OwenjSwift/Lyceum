@@ -24,6 +24,19 @@ function htmlToText(html) {
     .replace(/\n{3,}/g, "\n\n").trim();
 }
 const pageText = (p) => (p.text && String(p.text).trim()) || htmlToText(p.html);
+// Images attached to a page (figure.att.img with data-path), in page order, so read_note can show them to Claude.
+function pageImages(p) {
+  const out = [];
+  for (const m of String(p.html || "").matchAll(/<figure\b[^>]*>/gi)) {
+    const tag = m[0], cls = (tag.match(/class="([^"]*)"/i) || [])[1] || "";
+    if (!/\batt\b/.test(cls) || !/\bimg\b/.test(cls)) continue;
+    const path = (tag.match(/data-path="([^"]*)"/i) || [])[1];
+    const name = (tag.match(/data-name="([^"]*)"/i) || [])[1] || "image";
+    const un = (x) => x.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+    if (path) out.push({ path: un(path), name: un(name), page: p.title || "Untitled" });
+  }
+  return out;
+}
 
 // Markdown -> the HTML the Lyceum editor uses (headings, nested bullets, numbers, to-dos, quotes, code, bold/italic).
 function mdToHtml(md) {
@@ -82,7 +95,7 @@ function mdToHtml(md) {
 const TOOLS = [
   { name: "list_subjects", description: "List the student's subjects, with how many note pages, open tasks and upcoming exams each has.", inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint: true } },
   { name: "list_notes", description: "List note pages (id, title, subject, parent page). Pages nest like Notion, e.g. Business > AOS 1 > Stakeholders.", inputSchema: { type: "object", properties: { subject: { type: "string", description: "Subject name or id. Leave out for all subjects." } } }, annotations: { readOnlyHint: true } },
-  { name: "read_note", description: "Read a note page as Markdown. Give page_id (from list_notes) or a title. Set include_subpages to also read the pages nested under it.", inputSchema: { type: "object", properties: { page_id: { type: "string" }, title: { type: "string" }, include_subpages: { type: "boolean" } } }, annotations: { readOnlyHint: true } },
+  { name: "read_note", description: "Read a note page as Markdown, with the images in it (photos, diagrams, screenshots; up to 8). Give page_id (from list_notes) or a title. Set include_subpages to also read the pages nested under it. Set include_images to false for text only.", inputSchema: { type: "object", properties: { page_id: { type: "string" }, title: { type: "string" }, include_subpages: { type: "boolean" }, include_images: { type: "boolean", description: "Default true." } } }, annotations: { readOnlyHint: true } },
   { name: "read_subject_notes", description: "Read every note page for one subject as Markdown, in tree order. Good for making a whole-subject quiz.", inputSchema: { type: "object", properties: { subject: { type: "string" } }, required: ["subject"] }, annotations: { readOnlyHint: true } },
   { name: "search_notes", description: "Search all notes for words or a phrase. Returns matching pages with a short snippet.", inputSchema: { type: "object", properties: { query: { type: "string" } }, required: ["query"] }, annotations: { readOnlyHint: true } },
   { name: "list_tasks", description: "List homework and tasks with due dates. Today's date for the student is included.", inputSchema: { type: "object", properties: { include_done: { type: "boolean" } } }, annotations: { readOnlyHint: true } },
@@ -120,12 +133,14 @@ async function callTool(st, name, a) {
       let p = a.page_id ? pages.find((x) => x.id === a.page_id) : null;
       if (!p && a.title) { const q = String(a.title).toLowerCase(); p = pages.find((x) => (x.title || "").toLowerCase() === q) || pages.find((x) => (x.title || "").toLowerCase().includes(q)); }
       if (!p) throw new Error("Couldn't find that page. Use list_notes to see page ids.");
-      const parts = [`# ${p.title || "Untitled"}\n(Subject: ${subjectName(subjects, p.sub)}, page id ${p.id})\n\n${pageText(p)}`];
+      const parts = [`# ${p.title || "Untitled"}\n(Subject: ${subjectName(subjects, p.sub)}, page id ${p.id})\n\n${pageText(p)}`], read = [p];
       if (a.include_subpages) {
-        const walk = (id, depth) => pages.filter((x) => x.parent === id).forEach((k) => { parts.push(`${"#".repeat(Math.min(depth + 1, 4))} ${k.title || "Untitled"}\n(page id ${k.id})\n\n${pageText(k)}`); walk(k.id, depth + 1); });
+        const walk = (id, depth) => pages.filter((x) => x.parent === id).forEach((k) => { parts.push(`${"#".repeat(Math.min(depth + 1, 4))} ${k.title || "Untitled"}\n(page id ${k.id})\n\n${pageText(k)}`); read.push(k); walk(k.id, depth + 1); });
         walk(p.id, 1);
       }
-      return parts.join("\n\n---\n\n").slice(0, 80000);
+      const text = parts.join("\n\n---\n\n").slice(0, 80000);
+      const images = a.include_images === false ? [] : read.flatMap(pageImages);
+      return images.length ? { text, images } : text;
     }
     case "read_subject_notes": {
       const s = needSubject(a.subject);
