@@ -101,8 +101,8 @@ function vAdmin() {
    <div class="adm-two">
     ${admLog()}
     <section class="card adm-sys"><div class="card-h"><h2>System</h2></div><div class="adm-kvs col">
-      <div class="adm-kv"><small>Database</small><b class="num">${d.totals.dbBytes ? fmtBytes(d.totals.dbBytes) : '—'}</b><span class="faint">of 5 GB free</span></div>
-      <div class="adm-kv"><small>Attached files</small><b class="num">${ADM.files ? `${ADM.files.files}${ADM.files.partial ? '+' : ''}` : '…'}</b><span class="faint">${ADM.files ? fmtBytes(Object.values(ADM.files.per).reduce((t, x) => t + x.bytes, 0)) : ''}</span></div>
+      <div class="adm-kv"><small>Notes and data</small><b class="num">${d.totals.dbBytes ? fmtBytes(d.totals.dbBytes) : '—'}</b><span class="faint">used of 5 GB</span></div>
+      <div class="adm-kv"><small>Images and files</small><b class="num">${ADM.files ? fmtBytes(Object.values(ADM.files.per).reduce((t, x) => t + x.bytes, 0)) : '…'}</b><span class="faint">${ADM.files ? `used of 1 GB, ${admPlural(ADM.files.files, 'file')}${ADM.files.partial ? '+' : ''}` : ''}</span></div>
       <div class="adm-kv"><small>Synced items</small><b class="num">${d.totals.items}</b><span class="faint">all accounts</span></div>
       <div class="adm-kv"><small>Reminders</small><b class="num">${d.totals.reminders}</b><span class="faint">waiting, ${d.totals.sent} sent</span></div>
       <div class="adm-kv"><small>Notification devices</small><b class="num">${d.totals.push}</b></div>
