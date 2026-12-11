@@ -125,14 +125,7 @@ async function setCover(id, file) {
   if (!/^image\//.test(file.type)) { toast('Pick an image'); return; }
   if (!navigator.onLine) { toast('Connect to the internet to add a cover.'); return; }
   toast('Adding cover…');
-  let up = file;
-  try {
-    const bmp = await createImageBitmap(file); const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
-    const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
-    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
-    const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.85));
-    if (blob) up = new File([blob], 'cover.jpg', { type: 'image/jpeg' });
-  } catch {}
+  const up = await shrinkImage(file, 1600);
   try { b.cover = await uploadAttachment(b.id, up); b.updated = Date.now(); save(); render(); toast('Cover added'); }
   catch { toast('Couldn’t add the cover. Try again.'); }
 }
@@ -233,9 +226,10 @@ document.addEventListener('selectionchange', () => { const s = getSelection(); c
 async function attachFiles(files) {
   const body = $('#edBody'); const id = UI.notesSel?.id; if (!body || !id) return;
   if (!navigator.onLine) { toast('Connect to the internet to add files.'); return; }
-  for (const f of files) {
-    if (f.size > 25 * 1024 * 1024) { toast(`${f.name} is over 25 MB`); continue; }
+  for (let f of files) {
     const isImg = /^image\//.test(f.type);
+    if (isImg) f = await shrinkImage(f);
+    if (f.size > 25 * 1024 * 1024) { toast(`${f.name} is over 25 MB`); continue; }
     const el = document.createElement(isImg ? 'figure' : 'a');
     el.className = 'att uploading ' + (isImg ? 'img' : 'file'); el.contentEditable = 'false';
     el.innerHTML = isImg ? `<img alt="${esc(f.name)}"><figcaption>Uploading ${esc(f.name)}…</figcaption>` : `${ic('file', 'sm')}<span>Uploading ${esc(f.name)}…</span>`;

@@ -314,6 +314,29 @@ class Store {
   async one(id) { const r = await this.env.DB.prepare('SELECT data FROM items WHERE uid=? AND id=? AND deleted=0').bind(this.uid, id).first(); return r ? JSON.parse(r.data) : null; }
   async put(kind, obj) { await upsertItems(this.env, this.uid, [{ id: obj.id, kind, data: obj, deleted: false }]); }
   async settings() { return (await this.one('settings')) ?? {}; }
+  async image(key) { // a note image as base64 for Claude; formats Claude reads, up to 4 MB
+    if (!ownsFile(this.uid, key)) return null;
+    const { value, metadata } = await this.env.FILES.getWithMetadata(key, { type: 'arrayBuffer' });
+    const ct = metadata?.ct || '';
+    if (!value || !/^image\/(png|jpeg|gif|webp)$/.test(ct) || value.byteLength > 4 * 1024 * 1024) return null;
+    const u = new Uint8Array(value);
+    if (typeof u.toBase64 === 'function') return { data: u.toBase64(), mimeType: ct, bytes: u.length }; // native, fast
+    let bin = ''; for (let i = 0; i < u.length; i += 0x8000) bin += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
+    return { data: btoa(bin), mimeType: ct, bytes: u.length };
+  }
+}
+async function toolContent(st, r) { // a tool answers with text, or { text, images: [{ path, name, page }] }
+  if (typeof r === 'string') return [{ type: 'text', text: r }];
+  const content = [{ type: 'text', text: r.text }]; let budget = 6 * 1024 * 1024, shown = 0, skipped = 0;
+  for (const im of r.images) {
+    if (shown >= 8 || budget <= 0) { skipped++; continue; }
+    const got = await st.image(im.path).catch(() => null);
+    if (!got || got.bytes > budget) { skipped++; continue; }
+    budget -= got.bytes; shown++;
+    content.push({ type: 'text', text: `Image ${shown}: "${im.name}" from the page "${im.page}" (shown in the note as [File: ${im.name}])` }, { type: 'image', data: got.data, mimeType: got.mimeType });
+  }
+  if (skipped) content.push({ type: 'text', text: `${skipped} more image${skipped === 1 ? '' : 's'} not shown (too many, too large, or a format Claude can't read).` });
+  return content;
 }
 const rpc = (id, result) => ({ jsonrpc: '2.0', id, result });
 const rpcErr = (id, code, message) => ({ jsonrpc: '2.0', id, error: { code, message } });
@@ -334,7 +357,7 @@ async function mcpHandle(msg, st) {
     case 'resources/list': return rpc(id, { resources: [] });
     case 'prompts/list': return rpc(id, { prompts: [] });
     case 'tools/call': {
-      try { return rpc(id, { content: [{ type: 'text', text: await callTool(st, params?.name, params?.arguments || {}) }] }); }
+      try { return rpc(id, { content: await toolContent(st, await callTool(st, params?.name, params?.arguments || {})) }); }
       catch (e) { return rpc(id, { content: [{ type: 'text', text: String(e?.message || e) }], isError: true }); }
     }
   }
