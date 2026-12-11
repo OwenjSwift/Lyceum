@@ -81,7 +81,7 @@ function hubHTML(sid, isDefault) {
   const s = sub(sid), boxes = boxesOf(sid);
   const decks = S.decks.filter(d => d.sub === sid).length;
   const boxCard = b => { const n = topicsOf(b.id).length; return `<div class="box-card" role="button" tabindex="0" data-a="openBox" data-id="${b.id}" style="${pv(sid)}">
-    <div class="box-cover" style="${coverStyle(b, sid)}"></div>
+    <div class="box-cover" ${b.cover ? `data-cover="${esc(b.cover)}"` : ''} style="${coverStyle(b, sid)}"></div>
     <div class="box-cap"><b>${esc(b.title || 'Untitled box')}</b><small>${n} page${n === 1 ? '' : 's'}</small></div>
     <button class="iconbtn sm box-more" data-a="boxMenu" data-id="${b.id}" aria-label="More for ${esc(b.title || 'this box')}">${ic('more', 'sm')}</button></div>`; };
   return `<div class="ed-top">${isDefault ? '' : `<button class="iconbtn phone-back" data-a="notesBack" aria-label="Back">${ic('chevL', 'sm')}</button>`}<div class="crumbs"><span>Notes</span>${ic('chevR')}<span>${esc(s.name)}</span></div><button class="btn" data-a="openClass" data-sub="${sid}">Class page</button><button class="btn revise" data-a="revise" data-sub="${sid}">${ic('spark')}Revise</button></div>
@@ -90,11 +90,12 @@ function hubHTML(sid, isDefault) {
   ${boxes.length ? `<div class="box-grid">${boxes.map(boxCard).join('')}<button class="box-card new" data-a="newBox" data-sub="${sid}">${ic('plus')}Add a box</button></div>`
     : `<div class="box-empty"><b>Make a box for each Area of Study</b><p class="muted">Then add a page inside for each topic, like “L1: Stakeholders”.</p><div class="box-empty-btns"><button class="btn acc" data-a="newBox" data-sub="${sid}" data-n="4">${ic('plus')}Add AOS 1 to 4</button><button class="btn" data-a="newBox" data-sub="${sid}">Add one box</button></div></div>`}</div>`;
 }
-const coverStyle = (b, sid) => b.cover ? `background-image:url('${fileUrl(b.cover)}')` : `background:linear-gradient(135deg,color-mix(in srgb,var(--p) 85%,var(--surface)),color-mix(in srgb,var(--p) 30%,var(--surface)))`;
+const coverGrad = `background:linear-gradient(135deg,color-mix(in srgb,var(--p) 85%,var(--surface)),color-mix(in srgb,var(--p) 30%,var(--surface)))`;
+const coverStyle = (b, sid) => { const bg = b.cover ? coverBg(b.cover) : ''; return bg ? `background-image:${bg}` : coverGrad; };
 function boxHTML(b) {
   const s = sub(b.sub), ts = topicsOf(b.id);
   return `<div class="ed-top"><button class="iconbtn phone-back" data-a="notesBack" aria-label="Back">${ic('chevL', 'sm')}</button><div class="crumbs"><button data-a="openHub" data-sub="${s.id}">${esc(s.name)}</button>${ic('chevR')}<span>${esc(b.title || 'Untitled box')}</span></div><button class="iconbtn" data-a="boxMenu" data-id="${b.id}" aria-label="More">${ic('more', 'sm')}</button></div>
-  <div class="box-banner" style="${pv(s.id)};${coverStyle(b, s.id)}"><button class="btn glass cover-btn" data-a="coverPick" data-id="${b.id}">${ic('clip', 'sm')}${b.cover ? 'Change cover' : 'Add cover image'}</button></div>
+  <div class="box-banner" ${b.cover ? `data-cover="${esc(b.cover)}"` : ''} style="${pv(s.id)};${coverStyle(b, s.id)}"><button class="btn glass cover-btn" data-a="coverPick" data-id="${b.id}">${ic('clip', 'sm')}${b.cover ? 'Change cover' : 'Add cover image'}</button></div>
   <input type="file" id="coverFile" accept="image/*" hidden>
   <div class="ed-doc box-doc"><div class="ed-title box-t" contenteditable="true" spellcheck="false" data-boxtitle="${b.id}" aria-label="Box name">${esc(b.title || '')}</div>
   <div class="ed-meta">${esc(s.name)} · ${ts.length} page${ts.length === 1 ? '' : 's'}</div>
@@ -124,10 +125,11 @@ async function setCover(id, file) {
   const b = pageById(id); if (!b) return;
   if (!/^image\//.test(file.type)) { toast('Pick an image'); return; }
   if (!navigator.onLine) { toast('Connect to the internet to add a cover.'); return; }
+  if (!(await canUpload())) return;
   toast('Adding cover…');
   const up = await shrinkImage(file, 1600);
   try { b.cover = await uploadAttachment(b.id, up); b.updated = Date.now(); save(); render(); toast('Cover added'); }
-  catch { toast('Couldn’t add the cover. Try again.'); }
+  catch (e) { if (e.code !== 'drive_off') toast(isGd(b.cover) || driveMine() ? e.message || 'Couldn’t add the cover. Try again.' : 'Couldn’t add the cover. Try again.'); }
 }
 function newBox(sid, title) {
   const order = Math.max(-1, ...boxesOf(sid).filter(b => b.title !== 'General').map(b => b.order ?? -1)) + 1;
@@ -191,8 +193,12 @@ function cleanBodyHTML(body) {
 async function hydrateAttachments(root) {
   const els = $$('[data-path]', root); if (!els.length) return;
   try {
-    const urls = await signedUrls(els.map(e => e.dataset.path));
-    for (const e of els) { const u = urls[e.dataset.path]; if (!u) continue; if (e.tagName === 'A') { e.href = u; e.target = '_blank'; e.rel = 'noopener'; } else { const img = e.querySelector('img'); if (img) img.src = u; } }
+    for (const e of els) {
+      const p = e.dataset.path;
+      if (e.tagName === 'A') { e.href = fileUrl(p); e.target = '_blank'; e.rel = 'noopener'; continue; }
+      const img = e.querySelector('img'); if (!img) continue;
+      fileSrc(p).then(u => { img.src = u; e.classList.remove('missing'); }).catch(() => e.classList.add('missing'));
+    }
   } catch {}
 }
 
@@ -226,6 +232,7 @@ document.addEventListener('selectionchange', () => { const s = getSelection(); c
 async function attachFiles(files) {
   const body = $('#edBody'); const id = UI.notesSel?.id; if (!body || !id) return;
   if (!navigator.onLine) { toast('Connect to the internet to add files.'); return; }
+  if (!(await canUpload())) return;
   for (let f of files) {
     const isImg = /^image\//.test(f.type);
     if (isImg) f = await shrinkImage(f);
@@ -245,7 +252,7 @@ async function attachFiles(files) {
       else el.innerHTML = `${ic('file', 'sm')}<span>${esc(f.name)}</span><small>${fmtBytes(f.size)}</small>`;
       body.dispatchEvent(new Event('input'));
       hydrateAttachments(holder);
-    } catch (e) { holder.remove(); toast(`Couldn’t upload ${f.name}`); }
+    } catch (e) { holder.remove(); if (e.code === 'drive_off') return; toast(driveMine() && e.message ? `${f.name}: ${e.message}` : `Couldn’t upload ${f.name}`); if (e.code === 'drive_reconnect') { driveSheet(); return; } }
   }
 }
 

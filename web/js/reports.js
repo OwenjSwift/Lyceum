@@ -39,9 +39,8 @@ async function rpEnsure() {
     const lib = await rpLoadPdfjs();
     for (const r of todo) {
       try {
-        const res = await fetch(fileUrl(r.path), { credentials: 'same-origin' });
-        if (!res.ok) throw new Error('fetch');
-        c.reportData[r.id] = await rpParse(lib, new Uint8Array(await res.arrayBuffer()));
+        const blob = await fileBlob(r.path);
+        c.reportData[r.id] = await rpParse(lib, new Uint8Array(await blob.arrayBuffer()));
       } catch { c.reportData[r.id] = { v: RP_VER, err: true }; }
       rpProg.n++; rpDrawProg();
     }

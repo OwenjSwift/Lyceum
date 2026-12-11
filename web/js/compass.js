@@ -151,6 +151,7 @@ async function unzip(file) { // a small ZIP reader: stored and deflated entries
 const reportLabel = name => { const n = name.replace(/\.pdf$/i, '').replace(/[_]+/g, ' '); const y = n.match(/\b(20\d\d)\b/)?.[1]; const s = n.match(/\b(?:semester|sem|s)\s*([12])\b/i)?.[1]; return { title: y || s ? [s ? `Semester ${s}` : '', y || ''].filter(Boolean).join(', ') : n.slice(0, 60), sub: n.slice(0, 90), y: +y || 0, s: +s || 0 }; };
 async function cxImportReports(files) {
   if (!files.length) return; if (!navigator.onLine) { toast('Connect to the internet to add reports.'); return; }
+  if (!(await canUpload())) return;
   const c = cx(); let pdfs = [];
   try { for (const f of files) { if (/\.zip$/i.test(f.name) || f.type === 'application/zip') pdfs.push(...await unzip(f)); else if (/\.pdf$/i.test(f.name) || f.type === 'application/pdf') pdfs.push(f); } }
   catch (e) { toast(e.message || 'Couldn’t open that file.'); return; }
@@ -159,7 +160,7 @@ async function cxImportReports(files) {
   for (const f of pdfs) {
     if (c.reports.some(r => r.name === f.name && r.size === f.size)) continue;
     toast(`Saving ${f.name}…`);
-    try { const path = await uploadAttachment('reports', f); const l = reportLabel(f.name); c.reports.push({ id: 'r' + uid(), name: f.name, size: f.size, path, added: Date.now(), title: l.title, y: l.y, s: l.s }); added++; } catch { toast(`Couldn’t save ${f.name}`); }
+    try { const path = await uploadAttachment('reports', f); const l = reportLabel(f.name); c.reports.push({ id: 'r' + uid(), name: f.name, size: f.size, path, added: Date.now(), title: l.title, y: l.y, s: l.s }); added++; } catch (e) { if (e.code === 'drive_off') return; toast(driveMine() && e.message ? `${f.name}: ${e.message}` : `Couldn’t save ${f.name}`); }
   }
   save(); if (UI.view === 'results') render(); toast(added ? `${added} report${added === 1 ? '' : 's'} added` : 'Those reports are already here');
 }

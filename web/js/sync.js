@@ -19,7 +19,7 @@ async function api(path, { method = 'GET', body, raw = false, headers = {} } = {
   }
   return data;
 }
-function signedOutHere() { ls.set('schoolify:signedIn', false); location.reload(); }
+function signedOutHere() { ls.set('schoolify:signedIn', false); caches.delete('lyceum-drive').catch(() => {}); location.reload(); }
 
 const stateKey = k => `u:${USER.id}:${k}`;
 
@@ -211,12 +211,14 @@ async function startSession(user) {
   if (S.settings.ical && Date.now() - EVENTS.at > 3600e3) syncCompass(false);
   scheduleRemindersSoon();
   refreshPushState();
+  if (typeof driveNudgeSoon === 'function') driveNudgeSoon();
 }
 async function signOut() {
   try { await unsubscribePush(); } catch {}
   if (USER) { await kv.del(stateKey('state')); await kv.del(stateKey('synced')); await kv.del(stateKey('events')); }
   try { await api('logout', { method: 'POST' }); } catch {}
   ls.set('schoolify:signedIn', false);
+  try { await caches.delete('lyceum-drive'); } catch {}
   location.reload();
 }
 
@@ -358,12 +360,84 @@ async function connectorLink(make) {
   return d.url || '';
 }
 
-/* ----- note attachments (stored on the Lyceum server; only this account can open them) ----- */
-const fileUrl = p => '/api/files/' + String(p).split('/').map(encodeURIComponent).join('/');
+/* ----- note attachments. Swifty's account keeps them on the Lyceum server (only that account can open them).
+   Everyone else saves them in their own Google Drive, in a "Lyceum" folder; those paths look like gd:<fileId>. ----- */
+const isGd = p => String(p || '').startsWith('gd:');
+const gdId = p => String(p).slice(3);
+const fileUrl = p => isGd(p) ? `https://drive.google.com/file/d/${encodeURIComponent(gdId(p))}/view` : '/api/files/' + String(p).split('/').map(encodeURIComponent).join('/');
 async function signedUrls(paths) { return Object.fromEntries(paths.map(p => [p, fileUrl(p)])); }
+const Drive = { st: null, tok: null, exp: 0, folder: null, src: new Map(), ready: new Map(), waiting: false };
+const driveMine = () => !!(typeof ME !== 'undefined' && ME && ME.uid !== 1);
+async function driveStatus(force) {
+  if (!driveMine()) return { needed: false };
+  if (!Drive.st || force) { try { Drive.st = await api('gdrive/status'); } catch { Drive.st ||= null; return { needed: false, offline: true }; } }
+  return Drive.st;
+}
+async function driveToken(fresh) {
+  if (!fresh && Drive.tok && Drive.exp > Date.now() + 60e3) return Drive.tok;
+  try { const d = await api('gdrive/token' + (fresh === 'folder' ? '?fresh=1' : ''), { method: 'POST' }); Drive.tok = d.token; Drive.exp = d.exp; Drive.folder = d.folder; return d.token; }
+  catch (e) { if (e.code === 'drive_reconnect' || e.code === 'drive_off') { Drive.st = { ...(Drive.st || {}), needed: true, connected: false, broken: e.code === 'drive_reconnect' }; } throw e; }
+}
+/* Before an upload: friends need Drive connected. Opens the connect sheet and answers false when it isn't. */
+async function canUpload() {
+  if (!driveMine()) return true;
+  const st = await driveStatus();
+  if (!st.needed || st.connected) return true;
+  driveSheet(); return false;
+}
+async function driveUpload(pageId, file, retry) {
+  const tok = await driveToken(retry === 'folder' ? 'folder' : false);
+  const fd = new FormData();
+  fd.append('metadata', new Blob([JSON.stringify({ name: file.name || 'file', parents: [Drive.folder], appProperties: { lyceumPage: String(pageId) } })], { type: 'application/json' }));
+  fd.append('file', file);
+  const r = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id', { method: 'POST', headers: { authorization: 'Bearer ' + tok }, body: fd });
+  if (!retry && r.status === 404) return driveUpload(pageId, file, 'folder'); // the Lyceum folder was deleted, so make it again
+  if (!retry && r.status === 401) { Drive.tok = null; return driveUpload(pageId, file, 'token'); }
+  if (!r.ok) throw new Error(r.status === 403 ? 'Your Google Drive is full, or Google said no.' : 'Couldn’t save to Google Drive.');
+  return 'gd:' + (await r.json()).id;
+}
 async function uploadAttachment(pageId, file) {
+  if (driveMine()) {
+    const st = await driveStatus();
+    if (st.needed) { if (!st.connected) { driveSheet(); const e = new Error('Connect Google Drive first.'); e.code = 'drive_off'; throw e; } return driveUpload(pageId, file); }
+  }
   const d = await api(`files?page=${encodeURIComponent(pageId)}&name=${encodeURIComponent(file.name)}`, { method: 'PUT', body: file, raw: true, headers: { 'content-type': file.type || 'application/octet-stream' } });
   return d.path;
+}
+/* A file's bytes (KV or Drive). Drive files are kept in this device's cache so notes open fast and offline. */
+async function fileBlob(p) {
+  if (!isGd(p)) { const r = await fetch(fileUrl(p), { credentials: 'same-origin' }); if (!r.ok) throw new Error('fetch'); return r.blob(); }
+  const cache = await caches.open('lyceum-drive').catch(() => null), key = '/__drive/' + encodeURIComponent(gdId(p));
+  const hit = await cache?.match(key).catch(() => null); if (hit) return hit.blob();
+  const get = async () => fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(gdId(p))}?alt=media`, { headers: { authorization: 'Bearer ' + await driveToken() } });
+  let r = await get(); if (r.status === 401) { Drive.tok = null; r = await get(); }
+  if (!r.ok) throw new Error(r.status === 404 ? 'That file isn’t in Google Drive any more.' : 'Couldn’t open that file from Google Drive.');
+  const b = await r.blob();
+  cache?.put(key, new Response(b, { headers: { 'content-type': b.type || 'application/octet-stream' } })).catch(() => {});
+  return b;
+}
+/* Something an <img> or a background can show: the server link, or a local copy of a Drive file. */
+function fileSrc(p) {
+  if (!isGd(p)) return Promise.resolve(fileUrl(p));
+  if (!Drive.src.has(p)) { const pr = fileBlob(p).then(b => { const u = URL.createObjectURL(b); Drive.ready.set(p, u); return u; }); pr.catch(() => Drive.src.delete(p)); Drive.src.set(p, pr); }
+  return Drive.src.get(p);
+}
+/* Covers are drawn as CSS backgrounds, so Drive covers fill in once they've loaded. */
+function coverBg(p) {
+  if (!isGd(p)) return `url('${fileUrl(p)}')`;
+  if (Drive.ready.has(p)) return `url('${Drive.ready.get(p)}')`;
+  fileSrc(p).then(u => document.querySelectorAll('[data-cover]').forEach(el => { if (el.dataset.cover === p) { el.style.background = ''; el.style.backgroundImage = `url('${u}')`; } })).catch(() => {});
+  return '';
+}
+async function driveTrashPages(pageIds) {
+  let tok; try { tok = await driveToken(); } catch { return; }
+  for (const id of pageIds) {
+    try {
+      const q = `appProperties has { key='lyceumPage' and value='${String(id).replace(/[^\w-]/g, '')}' } and trashed=false`;
+      const r = await (await fetch('https://www.googleapis.com/drive/v3/files?fields=files(id)&pageSize=200&q=' + encodeURIComponent(q), { headers: { authorization: 'Bearer ' + tok } })).json();
+      for (const f of r.files || []) await fetch(`https://www.googleapis.com/drive/v3/files/${f.id}`, { method: 'PATCH', headers: { authorization: 'Bearer ' + tok, 'content-type': 'application/json' }, body: '{"trashed":true}' });
+    } catch {}
+  }
 }
 /* Shrink a photo or screenshot before it's uploaded, so notes stay light on the shared file store.
    Longest side 2000 px, good-quality JPEG (WebP when the image has see-through parts). GIFs, SVGs,
@@ -391,5 +465,6 @@ async function shrinkImage(file, maxSide = 2000) {
   } catch { return file; }
 }
 async function removeAttachments(pageIds) {
+  if (driveMine() && (await driveStatus()).connected) driveTrashPages(pageIds); // to the Drive bin, so nothing's lost for good
   for (const id of pageIds) await api('files?page=' + encodeURIComponent(id), { method: 'DELETE' });
 }

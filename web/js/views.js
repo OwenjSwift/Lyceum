@@ -425,6 +425,7 @@ function generalHTML() {
    <div class="li"><label class="lt" for="remTime">Remind me at</label><input type="time" class="inp time" id="remTime" value="${R.time.padStart(5, '0')}"></div>
    ${[['dayBefore', 'The day before it’s due'], ['onDay', 'On the morning it’s due'], ['planned', 'On the day I planned to do it'], ['exams', 'The day before an exam or SAC']].map(([k, l]) => `<div class="li"><div class="lt">${l}</div><button class="toggle ${R[k] ? 'on' : ''}" data-a="remTog" data-k="${k}" aria-label="${l}"></button></div>`).join('')}</div></section>
   ${compassDesktopSection()}
+  ${driveSection()}
   ${notionSection()}
   <section><h2>Claude</h2><div class="list"><div class="li"><span style="color:var(--accent-ink)">${ic('spark')}</span><div class="lt">Connect Claude<small>Claude reads your notes and adds flashcards and quizzes, using your own Claude plan. No API key.</small></div><button class="btn acc" data-a="claudeSheet">Set up</button></div></div></section>
   <p class="app-foot">Lyceum ${APP_VERSION} · <button class="link" data-a="whatsNew">What’s new</button> · © ${new Date().getFullYear()} Swifty</p>`;

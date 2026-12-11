@@ -1902,3 +1902,21 @@ body.welcome-on .topbar,body.focus .topbar{display:none!important}
 .wn2-rel:first-child{margin-top:0}
 .wn2-vv{margin-left:4px;padding:2px 7px;border-radius:999px;background:color-mix(in srgb,var(--accent) 14%,transparent);font-size:11px;font-weight:650}
 .wn2-prog.many{gap:3px}
+
+/* Google Drive (friends' files) */
+.gd-hero{display:flex;gap:14px;align-items:flex-start;margin:2px 0 12px}
+.gd-logo{display:inline-grid;place-items:center;flex:none}
+.gd-hero .gd-logo{width:44px;height:44px;border-radius:12px;background:var(--surface-2)}
+.gd-hero .gd-logo svg{width:24px;height:24px}
+.avatar.gd-logo{background:var(--surface-2)}
+.gd-points{margin:0 0 12px;padding-left:20px;display:grid;gap:4px;font-size:14px;color:var(--fg-2)}
+#gdGo[aria-disabled]{opacity:.55;pointer-events:none}
+.att.img.missing img{min-height:80px;background:repeating-linear-gradient(45deg,transparent 0 8px,rgba(127,127,127,.08) 8px 16px)}
+.adm-gd{margin-top:16px}
+.adm-gdrow{display:grid;grid-template-columns:180px 1fr auto;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--line,rgba(127,127,127,.15))}
+.adm-gdrow code{font-size:12.5px;overflow-wrap:anywhere;color:var(--fg-2)}
+.adm-gdrow small{color:var(--fg-2)}
+.adm-gdform{display:grid;grid-template-columns:1fr 1fr auto;gap:8px;margin-top:10px}
+@media(max-width:700px){.adm-gdrow{grid-template-columns:1fr auto}.adm-gdrow small{grid-column:1/-1}.adm-gdform{grid-template-columns:1fr}}
+.btn.sm{height:30px;padding:0 11px;font-size:13px}
+.sheet a.btn,#gdrive a.btn{text-decoration:none}

@@ -1,12 +1,12 @@
 /* Lyceum service worker: works offline, shows reminder notifications. */
-const VERSION = 'schoolify-v33';
-const SHELL = ['/', '/app.css?v=32', '/js/core.js?v=32', '/js/ical.js?v=32', '/js/sync.js?v=32', '/js/views.js?v=32', '/js/notes.js?v=32', '/js/main.js?v=32', '/js/notion.js?v=32', '/js/classes.js?v=32', '/js/compass.js?v=32', '/js/results.js?v=32', '/js/reportparse.js?v=32', '/js/reports.js?v=32', '/js/home.js?v=32', '/js/admin.js?v=32', '/js/look.js?v=32', '/js/desktop.js?v=32', '/js/brief.js?v=32', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/apple-touch-icon.png', '/icons/icon-32.png'];
+const VERSION = 'schoolify-v34';
+const SHELL = ['/', '/app.css?v=33', '/js/core.js?v=33', '/js/ical.js?v=33', '/js/sync.js?v=33', '/js/views.js?v=33', '/js/notes.js?v=33', '/js/main.js?v=33', '/js/notion.js?v=33', '/js/drive.js?v=33', '/js/classes.js?v=33', '/js/compass.js?v=33', '/js/results.js?v=33', '/js/reportparse.js?v=33', '/js/reports.js?v=33', '/js/home.js?v=33', '/js/admin.js?v=33', '/js/look.js?v=33', '/js/desktop.js?v=33', '/js/brief.js?v=33', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/apple-touch-icon.png', '/icons/icon-32.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', e => {
-  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== VERSION).map(k => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== VERSION && k !== 'lyceum-drive').map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
 self.addEventListener('fetch', e => {
   const req = e.request;
