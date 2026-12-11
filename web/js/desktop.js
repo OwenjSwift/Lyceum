@@ -92,14 +92,19 @@ function compassFor(sid) {
   }
   return { results, tasks: mine, teacher, teachers, ids, attendance: cxAttFor(sid) };
 }
-// Attendance for one subject from Compass's attendance summary
+// Attendance for one subject from Compass's attendance summary. Per class row: p = classes present,
+// c = absences that count, nc = absences that don't; Compass's own pa is p / (p + c + nc).
+// A subject can match classes from more than one year (e.g. Year 10 Maths and Year 11 Methods): use the latest year only.
 function cxAttFor(sid) {
-  const rows = (S.compass?.att || []).filter(a => a.sn && cxSubOf(a.sn) === sid);
+  let rows = (S.compass?.att || []).filter(a => a.sn && cxSubOf(a.sn) === sid);
   if (!rows.length) return null;
-  const p = rows.reduce((n, a) => n + (+a.p || 0), 0), c = rows.reduce((n, a) => n + (+a.c || 0), 0);
+  const yr = a => +(String(a.sn).match(/^(\d{1,2})\s/) || [])[1] || 0, top = Math.max(...rows.map(yr));
+  rows = rows.filter(a => yr(a) === top);
+  const p = rows.reduce((n, a) => n + (+a.p || 0), 0), total = rows.reduce((n, a) => n + (+a.p || 0) + (+a.c || 0) + (+a.nc || 0), 0);
   const pa = rows.length === 1 ? parseFloat(String(rows[0].pa).replace('%', '')) : NaN;
-  const pct = isFinite(pa) ? Math.round(pa) : c ? Math.round(100 * p / c) : null;
-  return pct == null ? null : { pct, present: Math.round(p), total: Math.round(c) };
+  let pct = isFinite(pa) && pa >= 0 && pa <= 100 ? Math.round(pa) : total ? Math.round(100 * p / total) : null;
+  if (pct != null) pct = Math.min(100, Math.max(0, pct));
+  return pct == null ? null : { pct, present: Math.round(p), total: Math.round(total) };
 }
 // Who takes one class: the usual teacher, or a relief teacher (CRT), who never has a photo in Compass.
 function sessionTeacher(ev, sid) {
