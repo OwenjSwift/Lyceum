@@ -1,6 +1,6 @@
 /* Lyceum service worker: works offline, shows reminder notifications. */
-const VERSION = 'schoolify-v30';
-const SHELL = ['/', '/app.css?v=29', '/js/core.js?v=29', '/js/ical.js?v=29', '/js/sync.js?v=29', '/js/views.js?v=29', '/js/notes.js?v=29', '/js/main.js?v=29', '/js/notion.js?v=29', '/js/classes.js?v=29', '/js/compass.js?v=29', '/js/results.js?v=29', '/js/reportparse.js?v=29', '/js/reports.js?v=29', '/js/home.js?v=29', '/js/admin.js?v=29', '/js/look.js?v=29', '/js/desktop.js?v=29', '/js/brief.js?v=29', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/apple-touch-icon.png', '/icons/icon-32.png'];
+const VERSION = 'schoolify-v31';
+const SHELL = ['/', '/app.css?v=30', '/js/core.js?v=30', '/js/ical.js?v=30', '/js/sync.js?v=30', '/js/views.js?v=30', '/js/notes.js?v=30', '/js/main.js?v=30', '/js/notion.js?v=30', '/js/classes.js?v=30', '/js/compass.js?v=30', '/js/results.js?v=30', '/js/reportparse.js?v=30', '/js/reports.js?v=30', '/js/home.js?v=30', '/js/admin.js?v=30', '/js/look.js?v=30', '/js/desktop.js?v=30', '/js/brief.js?v=30', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/apple-touch-icon.png', '/icons/icon-32.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));

@@ -365,6 +365,31 @@ async function uploadAttachment(pageId, file) {
   const d = await api(`files?page=${encodeURIComponent(pageId)}&name=${encodeURIComponent(file.name)}`, { method: 'PUT', body: file, raw: true, headers: { 'content-type': file.type || 'application/octet-stream' } });
   return d.path;
 }
+/* Shrink a photo or screenshot before it's uploaded, so notes stay light on the shared file store.
+   Longest side 2000 px, good-quality JPEG (WebP when the image has see-through parts). GIFs, SVGs,
+   small images and anything that isn't an image are left exactly as they are. If the browser can't
+   read the image (e.g. some HEIC files) or the result isn't smaller, the original is used. */
+async function shrinkImage(file, maxSide = 2000) {
+  if (!/^image\/(jpeg|png|webp|heic|heif|avif|bmp)$/i.test(file.type || '')) return file;
+  try {
+    const bmp = await createImageBitmap(file);
+    const k = Math.min(1, maxSide / Math.max(bmp.width, bmp.height));
+    if (k === 1 && file.size < 400 * 1024) { bmp.close?.(); return file; }
+    const w = Math.max(1, Math.round(bmp.width * k)), h = Math.max(1, Math.round(bmp.height * k));
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    const g = c.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high';
+    g.drawImage(bmp, 0, 0, w, h); bmp.close?.();
+    let alpha = false;
+    if (/png|webp|avif|heic|heif/i.test(file.type)) { const d = g.getImageData(0, 0, w, h).data; for (let i = 3; i < d.length; i += 4) if (d[i] < 250) { alpha = true; break; } }
+    const enc = (type, q) => new Promise(r => c.toBlob(r, type, q));
+    let blob = alpha ? await enc('image/webp', 0.88) : await enc('image/jpeg', 0.86);
+    if (alpha && (!blob || blob.type !== 'image/webp')) blob = await enc('image/png'); // Safari can't write WebP
+    if (!blob || blob.size >= file.size) return file;
+    const ext = blob.type === 'image/jpeg' ? 'jpg' : blob.type.split('/')[1];
+    const base = (file.name || 'image').replace(/\.[^.]+$/, '') || 'image';
+    return new File([blob], `${base}.${ext}`, { type: blob.type, lastModified: file.lastModified || Date.now() });
+  } catch { return file; }
+}
 async function removeAttachments(pageIds) {
   for (const id of pageIds) await api('files?page=' + encodeURIComponent(id), { method: 'DELETE' });
 }
